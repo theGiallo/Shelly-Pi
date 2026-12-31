@@ -76,8 +76,19 @@ def plausible_wh(seconds: float, max_w: float) -> float:
     return max_w * (max(seconds, 0.0) + 2.0) / 3600.0 * 1.1 + 1.0
 
 
+def plausible_from_power(seconds: float, *powers: float | None) -> float:
+    """The most that fits the power readings on either side of `seconds` without a reading.
+
+    A plug that draws 120 W before and after a three hour gap did not use 9 kWh in it, even though it is
+    rated for far more. The readings can't see a short burst in the gap, so this allows three times the
+    larger one and at least 1 kW."""
+    seen = max([p for p in powers if p is not None] or [0.0])
+    return max(1000.0, 3.0 * seen) * (max(seconds, 0.0) + 2.0) / 3600.0 * 1.1 + 1.0
+
+
 def checked_delta(
     prev: float | None, cur: float | None, elapsed: float | None, power_w: float | None, max_w: float,
+    prev_power_w: float | None = None,
 ) -> tuple[float, bool]:
     """energy_delta, unless it is more than a plug could have used in `elapsed` seconds.
 
@@ -85,10 +96,13 @@ def checked_delta(
     reset, so the whole lifetime total would be counted as used at once. Then the energy is estimated
     from the power reading instead, and the flag says so."""
     d = energy_delta(prev, cur)
-    if elapsed is None or d <= plausible_wh(elapsed, max_w):
+    if elapsed is None:
         return d, False
-    estimate = max(power_w or 0.0, 0.0) * max(elapsed, 0.0) / 3600.0
-    return min(estimate, plausible_wh(elapsed, max_w)), True
+    limit = min(plausible_wh(elapsed, max_w), plausible_from_power(elapsed, power_w, prev_power_w))
+    if d <= limit:
+        return d, False
+    estimate = max(power_w or 0.0, 0.0) * min(max(elapsed, 0.0), 60.0) / 3600.0
+    return min(estimate, limit), True
 
 
 class Monitor:
@@ -106,6 +120,7 @@ class Monitor:
         self.live: dict[int, Live] = {}
         self.energy_last: dict[int, float | None] = {}
         self.energy_last_at: dict[int, float] = {}     # monotonic time of that counter reading
+        self.power_last: dict[int, float | None] = {}  # the power read with it
         self._last_stored: dict[int, int] = {}         # wall time of each plug's newest stored reading at start-up
         self.buffer: list[Pending] = []
         self._inflight: list[Pending] = []
@@ -175,6 +190,7 @@ class Monitor:
         self.live.pop(dev_id, None)
         self.energy_last.pop(dev_id, None)
         self.energy_last_at.pop(dev_id, None)
+        self.power_last.pop(dev_id, None)
         self.buffer = [p for p in self.buffer if p.device_id != dev_id]
         self.publish({"type": "devices"})
 
@@ -216,7 +232,8 @@ class Monitor:
         live.sample = sample
         elapsed = self._since_last_counter(dev_id, now_m)
         delta, glitch = checked_delta(
-            self.energy_last.get(dev_id), sample.energy_wh, elapsed, sample.power_w, self.settings.max_plug_watts)
+            self.energy_last.get(dev_id), sample.energy_wh, elapsed, sample.power_w, self.settings.max_plug_watts,
+            self.power_last.get(dev_id))
         if glitch:
             log.warning(
                 "%s: the energy counter went from %s to %s Wh in %.0f s, which a plug can't use; "
@@ -225,6 +242,7 @@ class Monitor:
         if sample.energy_wh is not None:
             self.energy_last[dev_id] = sample.energy_wh
             self.energy_last_at[dev_id] = now_m
+            self.power_last[dev_id] = sample.power_w
         self.buffer.append(Pending(dev_id, now_m, sample, delta))
         self._cap_buffer()
         self.publish({"type": "live", **live.to_dict(dev_id, now_m)})

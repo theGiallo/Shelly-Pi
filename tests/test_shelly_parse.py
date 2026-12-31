@@ -68,3 +68,11 @@ def test_a_plug_cannot_use_more_than_its_rating_between_two_readings():
 def test_a_real_reset_just_after_a_restart_is_still_counted():
     # the plug restarted and started counting from zero: 3 Wh since then is what was used
     assert checked_delta(500.0, 3.0, 10.0, 100.0, 4000) == (3.0, False)
+
+
+def test_a_long_gap_does_not_hide_a_lifetime_total_counted_at_once():
+    # three hours without readings, 120 W before and after: 4 kW would allow 12 kWh, the readings allow about 3
+    d, glitch = checked_delta(9500.0, 9499.0, 3 * 3600.0, 120.0, 4000, 120.0)
+    assert glitch and d < 3.5 * 1000
+    # a plug that really worked hard in the gap (700 W around it) keeps its 1.5 kWh
+    assert checked_delta(0.0, 1500.0, 3 * 3600.0, 700.0, 4000, 700.0) == (1500.0, False)

@@ -110,6 +110,20 @@ def test_a_long_outage_may_hold_a_lot_of_energy(db):
     assert energycheck.scan(db, MAX_W) == []
 
 
+def test_a_lifetime_total_after_a_long_offline_gap_is_still_found(db):
+    # the multiplug was off for 3 hours (no readings), the plug came back at 120 W and its restored counter
+    # was counted whole: 4 kW would allow 12 kWh in that gap, but 120 W before and after allows about 3
+    fill(db, 1, T0, 20, 120.0)
+    back = T0 + 20 * 60 + 3 * 3600
+    fill(db, 1, back, 20, 120.0, spikes={back: 9500.0})
+    roll(db, back + 3 * 3600)
+    events = energycheck.scan(db, MAX_W)
+    assert len(events) == 1 and events[0]["recorded_wh"] > 9500
+    out = energycheck.repair(db, MAX_W, {events[0]["id"]})
+    assert out["repaired"] == 1 and energycheck.scan(db, MAX_W) == []
+    assert totals(db, 1)[0] == pytest.approx(totals(db, 1)[2], rel=1e-3) and totals(db, 1)[0] < 200
+
+
 def test_a_repair_asked_for_a_value_that_is_fine_changes_nothing(db):
     fill(db, 1, T0, 30)
     roll(db, T0 + 3600)

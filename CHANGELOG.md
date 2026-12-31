@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The energy check and the live protection now also catch a plug's lifetime total counted at once after a long gap without readings (for example while the multiplug was off). A rating of 4 kW allowed about 12 kWh in three hours, so those spikes passed; now the power readings on both sides of the gap are compared too, and a plug that drew 120 W before and after can't have used 9 kWh in between.
+
 ## 0.1.12
 
 - Fixed spikes of several kWh in the energy and cost of a plug that restarted. A restarting plug can report an energy counter slightly below the last one; the Pi took that for a reset and counted the plug's whole lifetime total as used in one reading. Now a reading that uses more than a plug can draw since the previous one (4 kW, `max_plug_watts`) is not trusted, and the energy is worked out from the power reading instead. The Pi's log says when this happens.
