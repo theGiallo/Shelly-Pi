@@ -62,7 +62,10 @@
       <div class="sel" id="sel" hidden>
         <div class="sel-head">
           <p class="sel-when" id="sel-when" aria-live="polite"></p>
-          <button type="button" class="btn small" id="sel-clear">Clear selection</button>
+          <div class="sel-actions">
+            <button type="button" class="btn small" id="sel-use" title="Show this span for the whole dashboard. Custom ranges are whole days, so the first and last day are included in full.">Use as custom range</button>
+            <button type="button" class="btn small" id="sel-clear">Clear selection</button>
+          </div>
         </div>
         <div class="sel-scroll"><table class="sel-table" id="sel-table"></table></div>
       </div>

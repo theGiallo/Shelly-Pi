@@ -456,6 +456,7 @@ pre.plain { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(-
 .sel { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .sel[hidden] { display: none; }
 .sel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 6px; }
+.sel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .sel-when { margin: 0; font-weight: 600; font-size: 15px; }
 .sel-scroll { overflow-x: auto; }
 .sel-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }

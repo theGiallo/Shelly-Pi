@@ -780,6 +780,15 @@
     renderSelection();
   }
   $("#sel-clear").addEventListener("click", clearSelection);
+  // A custom range is whole days: it runs from the day the span starts to the day it ends, both in full.
+  $("#sel-use").addEventListener("click", () => {
+    if (!sel) return;
+    const start = dateToDay(new Date(sel.from * 1000));
+    const end = dateToDay(new Date(Math.max(sel.from, sel.to - 1) * 1000));   // ending exactly at midnight belongs to the day before
+    selEdit = null;
+    setCustom({ start, end });
+    toast(`Custom range: ${fmtDay(start)} to ${fmtDay(end)}.`);
+  });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sel && !document.querySelector("dialog[open]")) clearSelection(); });
 
   /** Shade the span on every chart. Each chart gets its own band, drawn over its plot area. */
