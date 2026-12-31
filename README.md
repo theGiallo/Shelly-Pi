@@ -219,6 +219,8 @@ phone and scan the code, which tells the plug to join the Pi's network.
   router, but your PC does, to reach the dashboard. Don't power the Pi, router or UPS through
   a plug that the dashboard can switch off.
 - **Chart styles**: **Power** (watts), **Energy** (Wh or kWh per period) and **Cost** (once prices are set; until then a *Set up cost* link goes to the price settings). **Instant** shows each moment or period, **Cumulative** a running total from the start of the range (it applies to Energy and Cost; choosing it on Power switches to Energy). Every chart says its unit in its corner. **All plugs together** above the rows stacks the plugs on top of each other in their own colours and follows the same choices.
+- **Any span of days**: the buttons 1 h to 30 d are the last N hours or days. **Custom** shows any first and last day (both included), with arrows to step to the previous or next span.
+  **Save as bill period** keeps a span on the Pi, so every phone and computer gets a **Bill** button for it. Stepping follows the bill's shape: whole months move by whole months, a bill from the 15th to the 14th stays 15th to 14th, anything else moves by its own length. When the bill has ended, the panel offers **Start the next one**.
 - **Backup and restore**: Settings, **Backup and restore** (see below).
 - **Settings** you may want to change live in `/var/lib/shelly-pi/config.json`
   (`poll_interval` 10 s, `flush_interval` 300 s, `raw_retention_days` 7, `r1m_retention_days` 90),

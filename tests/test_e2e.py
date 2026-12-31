@@ -252,3 +252,31 @@ def test_server_sent_events_stream_live_updates(run_app, plugs):
                 if len(got) >= 2:
                     break
     assert got[0]["id"] == dev_id and got[0]["online"] is True and "power_w" in got[0]
+
+
+def test_bill_period_saved_and_shared(run_app):
+    h = run_app()
+    assert h.client.get("/api/state").json()["bill"] is None
+    r = h.client.put("/api/bill-period", json={"start": "2026-10-01", "end": "2026-11-30"})
+    assert r.status_code == 200 and r.json()["bill"] == {"start": "2026-10-01", "end": "2026-11-30"}
+    # every client sees it through the normal state call, and it survives a fresh read
+    assert h.client.get("/api/state").json()["bill"] == {"start": "2026-10-01", "end": "2026-11-30"}
+    assert h.client.get("/api/bill-period").json()["bill"]["end"] == "2026-11-30"
+    # a one-day bill is fine, and replacing it replaces the old one
+    h.client.put("/api/bill-period", json={"start": "2026-12-05", "end": "2026-12-05"})
+    assert h.client.get("/api/bill-period").json()["bill"] == {"start": "2026-12-05", "end": "2026-12-05"}
+    assert h.client.delete("/api/bill-period").json()["bill"] is None
+    assert h.client.get("/api/state").json()["bill"] is None
+
+
+def test_bill_period_rejects_bad_dates(run_app):
+    h = run_app()
+    for body, word in [
+        ({"start": "2026-11-30", "end": "2026-10-01"}, "before"),
+        ({"start": "01/10/2026", "end": "2026-11-30"}, "first day"),
+        ({"start": "2026-10-01", "end": "2026-13-40"}, "last day"),
+        ({"start": "2020-01-01", "end": "2026-11-30"}, "at most"),
+    ]:
+        r = h.client.put("/api/bill-period", json=body)
+        assert r.status_code == 422 and word in r.json()["detail"], (body, r.text)
+    assert h.client.get("/api/bill-period").json()["bill"] is None

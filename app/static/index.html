@@ -35,6 +35,20 @@
           <div class="ranges" id="ranges" role="group" aria-label="Chart range"></div>
         </div>
       </div>
+      <div class="range-panel" id="range-panel" hidden>
+        <button type="button" class="rp-step" id="rp-prev" aria-label="Previous period" title="Previous period">&lsaquo;</button>
+        <div class="field">
+          <label for="rp-from">From</label>
+          <input id="rp-from" type="date">
+        </div>
+        <div class="field">
+          <label for="rp-to">To (this day included)</label>
+          <input id="rp-to" type="date">
+        </div>
+        <button type="button" class="rp-step" id="rp-next" aria-label="Next period" title="Next period">&rsaquo;</button>
+        <button type="button" class="btn" id="rp-save">Save as bill period</button>
+        <p class="rp-note" id="rp-note" aria-live="polite"></p>
+      </div>
       <div class="sums" id="sums" hidden></div>
       <div class="share" id="share" role="img" aria-label="How the total is split between plugs"></div>
     </section>

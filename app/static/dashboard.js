@@ -9,8 +9,16 @@
     { id: "7d", label: "7 d", seconds: 7 * 86400 },
     { id: "30d", label: "30 d", seconds: 30 * 86400 },
   ];
+  // Two more ranges on top of the "last N hours": "custom" (any two days, kept in this browser) and
+  // "bill" (the saved bill period, kept on the Pi so every device shows the same one).
+  const EXTRA = [{ id: "bill", label: "Bill" }, { id: "custom", label: "Custom" }];
+  const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+  const isSpan = (v) => v && isDay(v.start) && isDay(v.end) && v.start <= v.end;
   let rangeId = store.get("range", "24h");
-  if (!RANGES.some((r) => r.id === rangeId)) rangeId = "24h";
+  if (!RANGES.some((r) => r.id === rangeId) && !EXTRA.some((r) => r.id === rangeId)) rangeId = "24h";
+  let custom = store.get("custom", null);
+  if (!isSpan(custom)) custom = null;
+  let bill = null; // the saved bill period from /api/state: { start, end } or null
 
   const MODES = [
     { id: "power", label: "Power" },
@@ -40,19 +48,135 @@
 
   // ---- range buttons -----------------------------------------------------------
 
+  // ---- days: the bill period and the custom range are calendar days, "2026-10-01" style ----
+
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const dateToDay = (dt) => `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+  const dayToDate = (d) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd); }; // local midnight
+  const addDays = (d, n) => { const dt = dayToDate(d); dt.setDate(dt.getDate() + n); return dateToDay(dt); };
+  const daysBetween = (a, b) => Math.round((dayToDate(b) - dayToDate(a)) / 86400000); // rounding absorbs the clock change
+  const fmtDay = (d) => dayToDate(d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const today = () => dateToDay(new Date());
+
+  /**
+   * The span before or after this one. A span of whole months (1 Oct to 30 Nov) moves by that many
+   * months, and so does one that starts on any day up to the 28th and ends the day before the same
+   * day of a later month (15 Oct to 14 Dec). Anything else moves by its own length in days.
+   */
+  function stepSpan(sp, dir) {
+    const a = dayToDate(sp.start), next = dayToDate(addDays(sp.end, 1));
+    const months = (next.getFullYear() - a.getFullYear()) * 12 + next.getMonth() - a.getMonth();
+    if (a.getDate() <= 28 && next.getDate() === a.getDate() && months >= 1) {
+      const ns = new Date(a.getFullYear(), a.getMonth() + dir * months, a.getDate());
+      const ne = new Date(ns.getFullYear(), ns.getMonth() + months, ns.getDate() - 1);
+      return { start: dateToDay(ns), end: dateToDay(ne) };
+    }
+    const len = daysBetween(sp.start, sp.end) + 1;
+    return { start: addDays(sp.start, dir * len), end: addDays(sp.end, dir * len) };
+  }
+
+  /** The chosen calendar span, or null when the range is "the last N hours". */
+  const activeSpan = () => (rangeId === "bill" ? bill : rangeId === "custom" ? custom : null);
+
+  // The "last N hours" range in use; while "bill" or "custom" has no dates yet, show a day.
+  const relative = () => RANGES.find((r) => r.id === rangeId) || RANGES.find((r) => r.id === "24h");
+
+  /** Start and end of the chart in epoch seconds. A span that is still running ends now. */
+  function chartWindow() {
+    const now = Math.floor(Date.now() / 1000);
+    const sp = activeSpan();
+    if (!sp) return { from: now - relative().seconds, to: now };
+    const from = Math.floor(dayToDate(sp.start) / 1000);
+    const end = Math.floor(dayToDate(addDays(sp.end, 1)) / 1000);
+    return { from, to: Math.max(Math.min(end, now), from + 3600) };
+  }
+
+  function rangeLabel() {
+    const sp = activeSpan();
+    return sp ? `${fmtDay(sp.start)} \u2013 ${fmtDay(sp.end)}` : `Last ${relative().label}`;
+  }
+
+  // ---- range buttons -----------------------------------------------------------
+
   // Built once and updated in place, so keyboard focus stays on the button just pressed.
   function renderRanges() {
     const box = $("#ranges");
-    box.replaceChildren(...RANGES.map((r) => el("button", {
+    box.replaceChildren(...[...RANGES, ...EXTRA].map((r) => el("button", {
       type: "button", "data-range": r.id, "aria-pressed": String(r.id === rangeId), text: r.label,
-      onclick: () => {
-        rangeId = r.id;
-        store.set("range", rangeId);
-        for (const b of box.children) b.setAttribute("aria-pressed", String(b.dataset.range === rangeId));
-        loadCharts();
-      },
+      onclick: () => pickRange(r.id),
     })));
+    syncRanges();
   }
+
+  function syncRanges() {
+    for (const b of $("#ranges").children) {
+      b.setAttribute("aria-pressed", String(b.dataset.range === rangeId));
+      if (b.dataset.range === "bill") {
+        b.hidden = !bill;
+        b.title = bill ? `${fmtDay(bill.start)} \u2013 ${fmtDay(bill.end)}` : "";
+      }
+    }
+    renderPanel();
+  }
+
+  function pickRange(id) {
+    rangeId = id;
+    if (id === "custom" && !custom) custom = { start: addDays(today(), -29), end: today() };
+    store.set("range", rangeId);
+    syncRanges();
+    loadCharts();
+  }
+
+  function setCustom(sp) {
+    custom = sp;
+    store.set("custom", sp);
+    rangeId = "custom";
+    store.set("range", rangeId);
+    syncRanges();
+    loadCharts();
+  }
+
+  // The panel under the buttons: two dates, step buttons, and saving the span as the bill period.
+  const rp = { from: $("#rp-from"), to: $("#rp-to"), note: $("#rp-note"), save: $("#rp-save") };
+
+  function renderPanel() {
+    const sp = activeSpan();
+    $("#range-panel").hidden = !sp;
+    if (!sp) return;
+    if (document.activeElement !== rp.from) rp.from.value = sp.start;
+    if (document.activeElement !== rp.to) rp.to.value = sp.end;
+    rp.save.hidden = rangeId === "bill";
+    rp.save.textContent = bill ? "Save as new bill period" : "Save as bill period";
+    rp.note.replaceChildren();
+    if (rangeId === "bill" && sp.end < today()) {
+      rp.note.append("This bill period has ended.", el("button", { type: "button", text: "Start the next one", onclick: nextBill }));
+    }
+  }
+
+  async function saveBill(sp) {
+    try {
+      const r = await api("/api/bill-period", { method: "PUT", body: { start: sp.start, end: sp.end } });
+      bill = r.bill;
+      rangeId = "bill";
+      store.set("range", rangeId);
+      syncRanges();
+      loadCharts();
+      toast("Saved as your bill period.");
+    } catch (e) { toast(e.message); }
+  }
+
+  const nextBill = () => saveBill(stepSpan(bill, 1));
+
+  function dateEdited() {
+    const sp = { start: rp.from.value, end: rp.to.value };
+    if (!isSpan(sp)) return; // half-typed or the wrong way round: wait for a usable pair
+    setCustom(sp);
+  }
+  rp.from.addEventListener("change", dateEdited);
+  rp.to.addEventListener("change", dateEdited);
+  $("#rp-prev").addEventListener("click", () => setCustom(stepSpan(activeSpan(), -1)));
+  $("#rp-next").addEventListener("click", () => setCustom(stepSpan(activeSpan(), 1)));
+  rp.save.addEventListener("click", () => saveBill(custom));
 
   function renderModes() {
     const box = $("#modes");
@@ -270,10 +394,9 @@
     items.push(sumItem("Today", fmt.energy(today), hasCost ? fmt.money(sum((d) => d.cost_since), tariff) : null));
     const rowsLoaded = [...rows.values()].filter((r) => r.sumWh != null);
     if (rowsLoaded.length) {
-      const r = RANGES.find((x) => x.id === rangeId);
       const wh = rowsLoaded.reduce((a, r2) => a + r2.sumWh, 0);
       const cost = rowsLoaded.reduce((a, r2) => a + (r2.sumCost || 0), 0);
-      items.push(sumItem(`Last ${r.label}`, fmt.energy(wh), hasCost ? fmt.money(cost, tariff) : null));
+      items.push(sumItem(rangeLabel(), fmt.energy(wh), hasCost ? fmt.money(cost, tariff) : null));
     }
     if (hasCost && tariff.now) {
       items.push(sumItem("Price now", fmt.price(tariff.now.price, tariff), tariff.now.slot || "Base price"));
@@ -544,8 +667,7 @@
   async function loadChart(id) {
     const row = rows.get(id);
     if (!row) return;
-    const to = Math.floor(Date.now() / 1000);
-    const from = to - RANGES.find((r) => r.id === rangeId).seconds;
+    const { from, to } = chartWindow();
     row.span = { from, to };
     try {
       const width = row.refs.chart.clientWidth || 300;
@@ -612,6 +734,10 @@
     const s = await api(`/api/state?since=${midnight()}`);
     SM.showClock(s.clock);
     tariff = s.tariff;
+    const billChanged = JSON.stringify(s.bill) !== JSON.stringify(bill);
+    bill = s.bill;
+    if (rangeId === "bill" && !bill) { rangeId = "24h"; store.set("range", rangeId); syncRanges(); loadCharts(); }
+    else if (billChanged) syncRanges();
     renderModes();
     reconcile(s.devices);
     renderTotals();

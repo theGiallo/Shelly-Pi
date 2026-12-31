@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, backup, history, leases, tariff as tariff_mod
+from . import __version__, backup, billing, history, leases, tariff as tariff_mod
 from .auth import USER as AUTH_USER, BasicAuthMiddleware, HttpsRedirect, RequireCustomHeader
 from .https_manager import HttpsManager
 from .bridge import BridgeError, HostBridge
@@ -127,6 +127,11 @@ class PriceChangeBody(BaseModel):
     start: str = Field(max_length=10)          # the date the prices start on, yyyy-mm-dd
     base_price: float = 0.0
     slots: list[SlotBody] = Field(default_factory=list, max_length=tariff_mod.MAX_SLOTS)
+
+
+class BillBody(BaseModel):
+    start: str = Field(max_length=10)
+    end: str = Field(max_length=10)
 
 
 class TariffBody(BaseModel):
@@ -267,6 +272,7 @@ def create_app(
         return {
             "now": now, "clock": app.state.clock.status(), "version": __version__,
             "tariff": tariff_view(now),
+            "bill": billing.load(app.state.db),
             "ap": {"ssid": cfg.ap_ssid, "ip": cfg.ap_ip}, "devices": devices,
         }
 
@@ -484,6 +490,28 @@ def create_app(
         app.state.tariff = t
         mon().publish({"type": "devices"})  # open dashboards reload their numbers
         return tariff_full()
+
+    # ---- bill period -----------------------------------------------------------------------------
+
+    @app.get("/api/bill-period")
+    def get_bill_period() -> dict:
+        return {"bill": billing.load(app.state.db)}
+
+    @app.put("/api/bill-period")
+    async def put_bill_period(body: BillBody) -> dict:
+        try:
+            period = billing.check(body.start, body.end)
+        except billing.BillError as e:
+            raise HTTPException(422, str(e)) from e
+        await asyncio.to_thread(billing.save, app.state.db, period)
+        mon().publish({"type": "devices"})  # other open dashboards pick it up
+        return {"bill": period}
+
+    @app.delete("/api/bill-period")
+    async def delete_bill_period() -> dict:
+        await asyncio.to_thread(billing.save, app.state.db, None)
+        mon().publish({"type": "devices"})
+        return {"bill": None}
 
     # ---- HTTPS ----------------------------------------------------------------------------------------
 

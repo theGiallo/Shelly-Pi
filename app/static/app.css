@@ -114,11 +114,11 @@ main {
 .field { display: grid; gap: 6px; margin-bottom: 18px; }
 .field label, .field .label { font-weight: 600; font-size: 15px; }
 .field .hint { color: var(--muted); font-size: 14px; }
-input[type="text"], input[type="password"], select {
+input[type="text"], input[type="password"], input[type="date"], select {
   font: inherit; color: var(--ink); background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; min-height: 44px; width: 100%;
 }
-input[type="text"]:focus-visible, input[type="password"]:focus-visible { outline-offset: 0; }
+input[type="text"]:focus-visible, input[type="password"]:focus-visible, input[type="date"]:focus-visible { outline-offset: 0; }
 .check { display: flex; gap: 10px; align-items: flex-start; }
 .check input { margin-top: 5px; width: 18px; height: 18px; accent-color: var(--accent); }
 .radios { display: grid; gap: 10px; }
@@ -141,6 +141,7 @@ input[type="text"]:focus-visible, input[type="password"]:focus-visible { outline
 
 .ranges { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
 .ranges button {
+  white-space: nowrap;
   font: 500 14px/1 var(--font-ui); color: var(--muted); background: transparent;
   border: 0; padding: 12px 14px; min-height: 44px; min-width: 44px; cursor: pointer;
 }
@@ -158,6 +159,27 @@ input[type="text"]:focus-visible, input[type="password"]:focus-visible { outline
 }
 .ranges a.setup:hover { background: var(--accent-soft); }
 .ranges button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+@media (max-width: 480px) { #ranges button { padding-inline: 9px; min-width: 40px; } }
+
+/* ---- dashboard: custom range and bill period ---------------------------------------- */
+
+.range-panel {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px;
+  padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+}
+.range-panel[hidden] { display: none; }
+.range-panel .field { margin-bottom: 0; min-width: 150px; flex: 1 1 150px; }
+.range-panel .field label { font-size: 14px; }
+.range-panel .rp-step {
+  display: grid; place-items: center; padding: 0; font: 500 24px/1 var(--font-ui); color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  width: 44px; height: 44px; flex: none; cursor: pointer;
+}
+.range-panel .rp-step:hover { border-color: var(--muted); }
+.range-panel .rp-note { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 14px; }
+.range-panel .rp-note:empty { display: none; }
+.range-panel .rp-note button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0 0 0 6px; cursor: pointer; text-decoration: underline; }
 .ranges button[hidden], .ranges a[hidden] { display: none; }
 
 .stack { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The dashboard can show any span of days, not just the last N hours. **Custom** opens two date fields (first and last day, both included) and arrow buttons to step to the previous or next span. **Save as bill period** keeps the span on the Pi, so every phone and computer gets a **Bill** button for it. Stepping follows the bill's shape: whole months (1 Oct to 30 Nov) move by the same number of months, a bill from the 15th to the 14th moves from 15th to 14th, anything else by its own length in days. When the saved bill has ended, the panel offers **Start the next one**.
 - Electricity prices can change over time. In Settings, **Add a price change** with the date the new prices start. Days before it keep the old prices, so past costs no longer move when the energy company raises or lowers its price. You can add as many changes as you need, and edit or remove each one.
 - The About, license and changelog window has an X at the top right and closes when you click outside it.
 - The Update page has a box to drag the downloaded file onto, next to the file picker.
