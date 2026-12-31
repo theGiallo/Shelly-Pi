@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Drag across any chart to pick a stretch of time. Every chart shades it, and a table under the legend shows each plug's value at the start and at the end of it, and the difference (Delta). For energy and cost these are running totals since the left edge of the chart, so Delta is what was used inside the span; for power they are the readings at the two moments. Click, double-click, Esc or **Clear selection** lets go, and changing the range does too. It works with a finger as well: drag sideways on the chart.
+
 ## 0.1.9
 
 - The dashboard can show any span of days, not just the last N hours. **Custom** opens two date fields (first and last day, both included) and arrow buttons to step to the previous or next span. **Save as bill period** keeps the span on the Pi, so every phone and computer gets a **Bill** button for it. Stepping follows the bill's shape: whole months (1 Oct to 30 Nov) move by the same number of months, a bill from the 15th to the 14th moves from 15th to 14th, anything else by its own length in days. When the saved bill has ended, the panel offers **Start the next one**.

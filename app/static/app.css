@@ -450,3 +450,21 @@ pre.plain { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(-
   background: var(--panel); color: var(--muted); font: 400 26px/1 var(--font-ui); cursor: pointer;
 }
 .dlg-x:hover, .dlg-x:focus-visible { background: var(--line); color: var(--ink); }
+
+/* ---- dashboard: span dragged on a chart ------------------------------------------------------- */
+
+.sel { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.sel[hidden] { display: none; }
+.sel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 6px; }
+.sel-when { margin: 0; font-weight: 600; font-size: 15px; }
+.sel-scroll { overflow-x: auto; }
+.sel-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.sel-table th, .sel-table td { padding: 6px 10px 6px 0; text-align: right; white-space: nowrap; }
+.sel-table th:first-child { text-align: left; font-weight: 500; }
+.sel-table thead th { color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); }
+.sel-table .who { display: inline-flex; align-items: center; gap: 6px; }
+.sel-table .sw[hidden] { display: none; }
+.sel-table .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.sel-table tr.grand th, .sel-table tr.grand td { border-top: 1px solid var(--line); font-weight: 600; }
+.sel-note { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.chart .sel-band { position: absolute; top: 0; bottom: 0; background: rgba(120, 130, 150, 0.22); border-inline: 1px solid rgba(120, 130, 150, 0.6); pointer-events: none; }

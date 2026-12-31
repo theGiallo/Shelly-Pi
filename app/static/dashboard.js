@@ -18,6 +18,7 @@
   if (!RANGES.some((r) => r.id === rangeId) && !EXTRA.some((r) => r.id === rangeId)) rangeId = "24h";
   let custom = store.get("custom", null);
   if (!isSpan(custom)) custom = null;
+  let sel = null;  // span dragged on a chart: { from, to } in epoch seconds; goes away with the range
   let bill = null; // the saved bill period from /api/state: { start, end } or null
 
   const MODES = [
@@ -122,6 +123,7 @@
   function pickRange(id) {
     rangeId = id;
     if (id === "custom" && !custom) custom = { start: addDays(today(), -29), end: today() };
+    sel = null;
     store.set("range", rangeId);
     syncRanges();
     loadCharts();
@@ -129,6 +131,7 @@
 
   function setCustom(sp) {
     custom = sp;
+    sel = null;
     store.set("custom", sp);
     rangeId = "custom";
     store.set("range", rangeId);
@@ -535,6 +538,7 @@
       },
     };
     row.chart = new uPlot(opts, data, host);
+    attachSelect(row.chart);
     host.append(tip, row.unitEl);
   }
 
@@ -642,6 +646,7 @@
         }],
       },
     }, data, stack.host);
+    attachSelect(stack.chart);
     stack.host.append(stack.tip, stack.unitEl);
   }
 
@@ -653,6 +658,7 @@
       if (h) drawChart(row, h, id);
     }
     drawStack();
+    renderSelection();
   }
 
   // Energy and cost are drawn as bars. Round periods (30 min, 1 h, 6 h, a day) and no more bars than
@@ -683,7 +689,126 @@
     }
   }
 
-  const loadCharts = async () => { await Promise.all([...rows.keys()].map(loadChart)); drawStack(); renderSums(); };
+  const loadCharts = async () => { await Promise.all([...rows.keys()].map(loadChart)); drawStack(); renderSelection(); renderSums(); };
+
+  // ---- dragging a span on a chart -----------------------------------------------------------------
+  //
+  // Drag across any chart to pick a stretch of time. Every chart shades it, and a table under the
+  // legend gives each plug's value at the start and at the end of it, and the difference. For energy
+  // and cost those are running totals since the left edge of the chart, so the difference is what the
+  // plug used inside the span; for power they are the readings at the two moments.
+
+  const charts = () => [...[...rows.values()].map((r) => r.chart), stack.chart].filter(Boolean);
+
+  function attachSelect(u) {
+    const over = u.over;
+    over.style.touchAction = "pan-y";           // a sideways drag selects; an up-down drag still scrolls the page
+    let from = null, moved = false;
+    const xOf = (e) => Math.max(0, Math.min(over.clientWidth, e.clientX - over.getBoundingClientRect().left));
+    over.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      from = xOf(e); moved = false;
+      over.setPointerCapture(e.pointerId);
+    });
+    over.addEventListener("pointermove", (e) => {
+      if (from == null) return;
+      const x = xOf(e);
+      if (!moved && Math.abs(x - from) < 5) return;
+      moved = true;
+      const a = u.posToVal(Math.min(from, x), "x"), b = u.posToVal(Math.max(from, x), "x");
+      sel = { from: a, to: b };
+      renderSelection();
+    });
+    const end = () => { if (from != null && !moved) clearSelection(); from = null; };   // a plain click lets go
+    over.addEventListener("pointerup", end);
+    over.addEventListener("pointercancel", () => { from = null; });
+    over.addEventListener("dblclick", clearSelection);
+  }
+
+  function clearSelection() {
+    if (!sel) return;
+    sel = null;
+    renderSelection();
+  }
+  $("#sel-clear").addEventListener("click", clearSelection);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sel && !document.querySelector("dialog[open]")) clearSelection(); });
+
+  /** Shade the span on every chart. Each chart gets its own band, drawn over its plot area. */
+  function shadeSelection() {
+    for (const u of charts()) {
+      let band = u.over.querySelector(".sel-band");
+      if (!sel) { band?.remove(); continue; }
+      if (!band) u.over.append(band = el("div", { class: "sel-band", "aria-hidden": "true" }));
+      const left = Math.max(0, u.valToPos(sel.from, "x")), right = Math.min(u.over.clientWidth, u.valToPos(sel.to, "x"));
+      band.style.left = `${left}px`;
+      band.style.width = `${Math.max(0, right - left)}px`;
+    }
+  }
+
+  /** The reading at one moment: the bucket it falls in (power), or the running total up to it (energy, cost). */
+  function readingAt(h, raw, t) {
+    if (modeId === "power") {
+      const i = Math.floor((t - h.t[0]) / h.step);
+      return i >= 0 && i < raw.length ? raw[i] : null;
+    }
+    let run = 0;
+    for (let i = 0; i < h.t.length; i++) {
+      const b0 = h.t[i];
+      if (t >= b0 + h.step) { run += raw[i] || 0; continue; }
+      if (t > b0) run += (raw[i] || 0) * (t - b0) / h.step;
+      break;
+    }
+    return run;
+  }
+
+  function lengthText(sec) {
+    sec = Math.round(sec);
+    const d = Math.floor(sec / 86400), hh = Math.floor(sec % 86400 / 3600), m = Math.round(sec % 3600 / 60);
+    return [d && `${d} d`, hh && `${hh} h`, (m || (!d && !hh)) && `${m} min`].filter(Boolean).join(" ");
+  }
+
+  function renderSelection() {
+    const box = $("#sel");
+    const span = [...rows.values()].find((r) => r.span)?.span;
+    if (sel && span && (sel.to <= span.from || sel.from >= span.to)) sel = null;   // the chart moved on
+    const list = [...devices.values()].sort((a, b) => a.id - b.id).filter((d) => lastHistory.has(d.id));
+    // with one plug the "all plugs" block is hidden: show the table above the plug rows instead
+    const stackBox = $("#stack");
+    if (stackBox.hidden) $("#plugs").before(box); else stackBox.querySelector(".stack-head").after(box);
+    shadeSelection();
+    if (!sel || !list.length) { box.hidden = true; return; }
+
+    const data = list.map((d) => {
+      const h = lastHistory.get(d.id), raw = modeId === "cost" ? h.cost : modeId === "energy" ? h.e_wh : h.p_avg;
+      if (!raw) return null;
+      const a = readingAt(h, raw, sel.from), b = readingAt(h, raw, sel.to);
+      return { d, a, b, delta: a == null || b == null ? null : b - a, step: h.step };
+    }).filter(Boolean);
+    if (!data.length) { box.hidden = true; return; }
+    const sum = (k) => (data.every((r) => r[k] == null) ? null : data.reduce((t, r) => t + (r[k] || 0), 0));
+    const all = [...data.map((r) => ({ name: r.d.name, color: colorOf(r.d.id), a: r.a, b: r.b, delta: r.delta }))];
+    if (data.length > 1) all.push({ name: "Total", total: true, a: sum("a"), b: sum("b"), delta: sum("delta") });
+
+    const biggest = Math.max(0, ...all.flatMap((r) => [r.a, r.b].map((v) => Math.abs(v || 0))));
+    const f = describe(biggest, data[0].step);
+    const text = (v) => (v == null ? "\u2013" : f.tip(v * f.scale));
+    const diff = (v) => (v == null ? "\u2013" : `${v > 0 ? "+" : v < 0 ? "\u2212" : ""}${f.tip(Math.abs(v) * f.scale)}`);
+
+    $("#sel-when").textContent = `${whenText(sel.from)} to ${whenText(sel.to)}, ${lengthText(sel.to - sel.from)}`;
+    $("#sel-table").replaceChildren(
+      el("thead", {}, el("tr", {}, ...["Plug", "Start", "End", "Delta"].map((t, i) => el("th", { scope: "col", text: t })))),
+      el("tbody", {}, ...all.map((r) => {
+        const sw = el("span", { class: "sw", "aria-hidden": "true" });
+        if (r.color) sw.style.background = r.color; else sw.hidden = true;
+        return el("tr", { class: r.total ? "grand" : "" },
+          el("th", { scope: "row" }, el("span", { class: "who" }, sw, el("span", { text: r.name }))),
+          el("td", { text: text(r.a) }), el("td", { text: text(r.b) }), el("td", { text: diff(r.delta) }));
+      })));
+    $("#sel-note").textContent = modeId === "power"
+      ? "Power at the start and at the end of the span."
+      : "Running totals since the left edge of the chart. Delta is what was used inside the span.";
+    box.hidden = false;
+  }
 
   // ---- editing --------------------------------------------------------------------------------
 
