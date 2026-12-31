@@ -476,3 +476,22 @@ pre.plain { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(-
 .sel-date:hover { background: var(--accent-soft); }
 .sel-input { width: auto; min-height: 36px; padding: 4px 8px; font-size: 15px; }
 .chart .sel-band { position: absolute; top: 0; bottom: 0; background: rgba(120, 130, 150, 0.22); border-inline: 1px solid rgba(120, 130, 150, 0.6); pointer-events: none; }
+
+/* ---- settings: check the energy history ----------------------------------------------------------- */
+
+#energy-check .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 12px 0; }
+.ec-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 14px 0 6px; }
+.ec-bar .check { margin: 0; }
+.ec-list { list-style: none; margin: 0; padding: 0; }
+.ec-item { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.ec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 8px; }
+.ec-head .check { margin: 0; }
+.ec-who { font-weight: 600; }
+.ec-nums { font-size: 14px; color: var(--muted); }
+.ec-nums .bad { color: var(--danger); font-weight: 600; }
+.ec-plots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+@media (max-width: 700px) { .ec-plots { grid-template-columns: 1fr; } }
+.ec-cell { min-width: 0; }
+.ec-cap { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.ec-plot { height: 120px; }
+.ec-item input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }

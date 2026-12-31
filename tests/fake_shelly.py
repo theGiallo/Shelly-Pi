@@ -158,7 +158,7 @@ class FakePlug:
             return JSONResponse({"id": rid, "src": f"shellyplugmg3-{plug.mac}", "result": result})
 
         async def control(request: Request):
-            """Test hook: /__test?load=120&fail=1&reset=1"""
+            """Test hook: /__test?load=120&fail=1&reset=1&set=9500"""
             q = request.query_params
             with plug.lock:
                 if "load" in q:
@@ -166,6 +166,9 @@ class FakePlug:
                     plug.load_w = float(q["load"])
                 if "fail" in q:
                     plug.fail = q["fail"] == "1"
+                if "set" in q:   # the counter jumps to this value, as after a restart that restores an old one
+                    plug._tick()
+                    plug.counter_wh = float(q["set"])
                 if q.get("reset") == "1":
                     plug._tick()
                     plug.counter_wh = 0.0

@@ -44,6 +44,10 @@ class Settings:
     # Address every Shelly plug uses for its own setup hotspot.
     plug_ap_ip: str = "192.168.33.1"
 
+    # The most a plug can draw. A reading that says it used more energy than this allows since the
+    # last one is a glitch of the plug's counter, not real use. 4 kW is above any 16 A plug.
+    max_plug_watts: int = 4000
+
     poll_interval: float = 10.0
     poll_timeout: float = 4.0
     flush_interval: float = 300.0

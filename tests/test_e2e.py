@@ -291,3 +291,54 @@ def test_static_files_are_revalidated(run_app):
     assert again.status_code == 304
     assert h.client.get("/static/vendor/uPlot.iife.min.js").headers["cache-control"] == "no-cache"
     assert h.client.get("/static/nothing.js").status_code == 404
+
+
+def test_impossible_counter_jump_is_not_counted_as_use(run_app, plugs):
+    """A restarted plug that reports a different counter must not add its whole total as one reading."""
+    import httpx
+
+    plug, srv = plugs(mac="AABBCCDDEE05", load_w=100.0, speed=1.0)
+    h = run_app()
+    dev_id = adopt(h, srv.host)["device_id"]
+    h.client.post(f"/api/devices/{dev_id}/switch", json={"on": True})
+    h.wait_for(lambda: (device(h, dev_id)["live"] or {}).get("power_w", 0) > 90)
+    for value in (9500, 9499, 3):      # up by 9.5 kWh, then "restored" a little lower, then a genuine reset
+        httpx.get(f"http://{srv.host}/__test", params={"set": str(value)})
+        time.sleep(1.2)
+    h.wait_for(lambda: not h.app.state.monitor.buffer, timeout=8)
+    top = h.app.state.db.query("SELECT MAX(e_delta_wh) FROM readings")[0][0]
+    assert top < 2.0, top
+
+
+def test_energy_check_lists_spikes_and_repairs_only_the_chosen_ones(run_app, settings):
+    h = run_app()
+    db = h.app.state.db
+    dev = db.add_device(mac="CC", name="Dryer", ip="10.0.0.9", added_ts=1_790_000_000)
+    base = 1_790_100_000 // 900 * 900
+    rows = []
+    for ts in range(base, base + 7200, 10):
+        spike = 2300.0 if ts in (base + 600, base + 4000) else 0.0
+        rows.append((dev["id"], ts, 40.0, 230.0, 0.2, 30.0, 0.0, 40 * 10 / 3600 + spike, 1))
+    db.insert_readings(rows)
+    from app import rollup
+    rollup.run(db, base + 8000, lag=0)
+
+    r = h.client.post("/api/energy-check")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["max_watts"] == 4000 and body["found"] == 2
+    ev = body["events"]
+    assert {e["device"] for e in ev} == {"Dryer"} and all(e["recorded_wh"] > 2000 for e in ev)
+    assert all(e["replacement_wh"] < 1 and e["limit_wh"] < 20 for e in ev)
+
+    # repair one of them: only that one changes, and a copy of the database is kept
+    first = ev[0]["id"]
+    out = h.client.post("/api/energy-repair", json={"ids": [first]}).json()
+    assert out["repaired"] == 1 and out["removed_wh"] > 2000 and out["copy"].endswith(".sqlite")
+    assert (settings.data_dir / "repair-copies" / out["copy"]).is_file()
+    assert h.client.post("/api/energy-check").json()["found"] == 1
+
+    # an id that isn't a spike (or already repaired) is ignored and nothing else is touched
+    again = h.client.post("/api/energy-repair", json={"ids": [first, "99:0"]}).json()
+    assert again["repaired"] == 0 and again["copy"] is None
+    assert h.client.post("/api/energy-repair", json={"ids": []}).status_code == 422

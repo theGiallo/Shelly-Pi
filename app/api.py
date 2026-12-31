@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, backup, billing, history, leases, tariff as tariff_mod
+from . import __version__, backup, billing, energycheck, history, leases, tariff as tariff_mod
 from .auth import USER as AUTH_USER, BasicAuthMiddleware, HttpsRedirect, RequireCustomHeader
 from .https_manager import HttpsManager
 from .bridge import BridgeError, HostBridge
@@ -127,6 +127,10 @@ class PriceChangeBody(BaseModel):
     start: str = Field(max_length=10)          # the date the prices start on, yyyy-mm-dd
     base_price: float = 0.0
     slots: list[SlotBody] = Field(default_factory=list, max_length=tariff_mod.MAX_SLOTS)
+
+
+class EnergyRepairBody(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=energycheck.MAX_EVENTS, description="event ids from /api/energy-check")
 
 
 class BillBody(BaseModel):
@@ -504,6 +508,25 @@ def create_app(
         app.state.tariff = t
         mon().publish({"type": "devices"})  # open dashboards reload their numbers
         return tariff_full()
+
+    # ---- energy history check ------------------------------------------------------------------
+
+    @app.post("/api/energy-check")
+    async def energy_check() -> dict:
+        events = await asyncio.to_thread(energycheck.scan, app.state.db, cfg.max_plug_watts)
+        return {"max_watts": cfg.max_plug_watts, "found": len(events), "events": events[: energycheck.MAX_EVENTS]}
+
+    @app.post("/api/energy-repair")
+    async def energy_repair(body: EnergyRepairBody) -> dict:
+        db = app.state.db
+        still = {e["id"] for e in await asyncio.to_thread(energycheck.scan, db, cfg.max_plug_watts)}
+        ids = set(body.ids) & still          # only what is still impossible; nothing else is ever touched
+        if not ids:
+            return {"repaired": 0, "removed_wh": 0.0, "copy": None}
+        copy = await asyncio.to_thread(energycheck.safety_copy, db, cfg.data_dir / "repair-copies", eff_now())
+        res = await asyncio.to_thread(energycheck.repair, db, cfg.max_plug_watts, ids)
+        mon().publish({"type": "devices"})   # open dashboards reload their numbers
+        return {**res, "copy": copy.name}
 
     # ---- bill period -----------------------------------------------------------------------------
 

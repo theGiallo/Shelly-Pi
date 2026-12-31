@@ -71,6 +71,26 @@ def energy_delta(prev: float | None, cur: float | None) -> float:
     return d if d >= 0 else cur
 
 
+def plausible_wh(seconds: float, max_w: float) -> float:
+    """The most energy a plug rated for `max_w` can have used in `seconds`, with room for timing jitter."""
+    return max_w * (max(seconds, 0.0) + 2.0) / 3600.0 * 1.1 + 1.0
+
+
+def checked_delta(
+    prev: float | None, cur: float | None, elapsed: float | None, power_w: float | None, max_w: float,
+) -> tuple[float, bool]:
+    """energy_delta, unless it is more than a plug could have used in `elapsed` seconds.
+
+    That happens when a plug restarts and reports a counter slightly below the last one: it looks like a
+    reset, so the whole lifetime total would be counted as used at once. Then the energy is estimated
+    from the power reading instead, and the flag says so."""
+    d = energy_delta(prev, cur)
+    if elapsed is None or d <= plausible_wh(elapsed, max_w):
+        return d, False
+    estimate = max(power_w or 0.0, 0.0) * max(elapsed, 0.0) / 3600.0
+    return min(estimate, plausible_wh(elapsed, max_w)), True
+
+
 class Monitor:
     def __init__(
         self, settings: Settings, db: Database, shelly: ShellyClient, clock: ClockGuard,
@@ -85,6 +105,8 @@ class Monitor:
         self.devices: dict[int, dict[str, Any]] = {}
         self.live: dict[int, Live] = {}
         self.energy_last: dict[int, float | None] = {}
+        self.energy_last_at: dict[int, float] = {}     # monotonic time of that counter reading
+        self._last_stored: dict[int, int] = {}         # wall time of each plug's newest stored reading at start-up
         self.buffer: list[Pending] = []
         self._inflight: list[Pending] = []
         self._flush_lock = asyncio.Lock()
@@ -97,6 +119,8 @@ class Monitor:
     # ---- lifecycle ---------------------------------------------------------
 
     async def start(self) -> None:
+        self._last_stored = dict(await asyncio.to_thread(
+            self.db.query, "SELECT device_id, MAX(ts) FROM readings GROUP BY device_id"))
         for dev in await asyncio.to_thread(self.db.list_devices):
             self.add_device(dev)
         self._bg = [
@@ -150,6 +174,7 @@ class Monitor:
         self.devices.pop(dev_id, None)
         self.live.pop(dev_id, None)
         self.energy_last.pop(dev_id, None)
+        self.energy_last_at.pop(dev_id, None)
         self.buffer = [p for p in self.buffer if p.device_id != dev_id]
         self.publish({"type": "devices"})
 
@@ -189,13 +214,31 @@ class Monitor:
         live.fails, live.error, live.online = 0, None, True
         live.last_ok_mono = now_m
         live.sample = sample
-        delta = energy_delta(self.energy_last.get(dev_id), sample.energy_wh)
+        elapsed = self._since_last_counter(dev_id, now_m)
+        delta, glitch = checked_delta(
+            self.energy_last.get(dev_id), sample.energy_wh, elapsed, sample.power_w, self.settings.max_plug_watts)
+        if glitch:
+            log.warning(
+                "%s: the energy counter went from %s to %s Wh in %.0f s, which a plug can't use; "
+                "counted %.2f Wh from the power reading instead",
+                dev["name"], self.energy_last.get(dev_id), sample.energy_wh, elapsed or 0, delta)
         if sample.energy_wh is not None:
             self.energy_last[dev_id] = sample.energy_wh
+            self.energy_last_at[dev_id] = now_m
         self.buffer.append(Pending(dev_id, now_m, sample, delta))
         self._cap_buffer()
         self.publish({"type": "live", **live.to_dict(dev_id, now_m)})
         return live
+
+    def _since_last_counter(self, dev_id: int, now_m: float) -> float | None:
+        """Seconds since this plug's energy counter was last read, or None when that isn't known."""
+        at = self.energy_last_at.get(dev_id)
+        if at is not None:
+            return now_m - at
+        stored = self._last_stored.get(dev_id)          # first reading since start-up: go by the stored data
+        if stored and self.clock.trusted:
+            return max(0.0, self.clock.now() - stored)
+        return None
 
     async def poll_now(self, dev_id: int) -> Live:
         return await self.poll_once(dev_id)

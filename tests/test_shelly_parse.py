@@ -1,6 +1,6 @@
 import pytest
 
-from app.monitor import energy_delta
+from app.monitor import checked_delta, energy_delta, plausible_wh
 from app.shelly import ShellyError, parse_status
 
 
@@ -47,3 +47,24 @@ def test_no_switch_component_is_an_error():
 )
 def test_energy_delta(prev, cur, expected):
     assert energy_delta(prev, cur) == expected
+
+
+def test_a_plug_cannot_use_more_than_its_rating_between_two_readings():
+    # 4 kW for 10 s is 11 Wh: a normal reading passes untouched
+    assert checked_delta(100.0, 105.0, 10.0, 500.0, 4000) == (5.0, False)
+    # a counter that comes back slightly lower looks like a reset: the whole total (9.5 kWh) would be counted
+    d, glitch = checked_delta(9500.0, 9499.0, 10.0, 200.0, 4000)
+    assert glitch and d == pytest.approx(200.0 * 10 / 3600)
+    # a counter that jumps up by kWh in seconds is just as impossible
+    d, glitch = checked_delta(100.0, 9600.0, 10.0, 200.0, 4000)
+    assert glitch and d < 1
+    # after a long outage the plug can honestly have used a lot: 2 h at 1 kW is fine
+    assert checked_delta(0.0, 2000.0, 7200.0, 0.0, 4000) == (2000.0, False)
+    # nothing is known about the elapsed time: the plain rule
+    assert checked_delta(500.0, 3.0, None, 5.0, 4000) == (3.0, False)
+    assert plausible_wh(3600, 4000) > 4000
+
+
+def test_a_real_reset_just_after_a_restart_is_still_counted():
+    # the plug restarted and started counting from zero: 3 Wh since then is what was used
+    assert checked_delta(500.0, 3.0, 10.0, 100.0, 4000) == (3.0, False)

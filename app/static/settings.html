@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Settings &ndash; Shelly-Pi</title>
+  <link rel="stylesheet" href="/static/vendor/uPlot.min.css">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -143,6 +144,25 @@
       <h2 id="h-data">Stored data</h2>
       <dl class="kv" id="data-kv"></dl>
       <p class="note" id="retention"></p>
+    </section>
+
+    <section class="section" id="energy-check" aria-labelledby="h-echeck">
+      <h2 id="h-echeck">Check the energy history</h2>
+      <p>A plug that restarts can report an energy counter that confuses the Pi, which then counts the plug's whole lifetime total as used in a single moment. That shows up as a spike of several kWh in a minute, which no plug can draw (a plug manages <span id="ec-limit">about 4 kW</span> at most). The check looks for values like that in the saved history and shows each one with the power readings around it, so you can see for yourself that the plug was doing nothing special. Nothing changes until you press Repair: the values you leave ticked are replaced by what the power readings say was used, and the Pi first saves a copy of its database.</p>
+      <div class="actions">
+        <button type="button" class="btn" id="ec-run">Check history</button>
+        <span class="note" id="ec-msg" aria-live="polite"></span>
+      </div>
+      <div id="ec-result" hidden>
+        <div class="ec-bar">
+          <label class="check"><input type="checkbox" id="ec-all"><span>Select all</span></label>
+          <span class="note" id="ec-count"></span>
+        </div>
+        <ul class="ec-list" id="ec-list"></ul>
+        <div class="actions">
+          <button type="button" class="btn primary" id="ec-repair" disabled>Repair selected</button>
+        </div>
+      </div>
     </section>
 
     <section class="section" id="https" aria-labelledby="h-https" hidden>
@@ -329,6 +349,7 @@
     </section>
   </main>
 
+  <script src="/static/vendor/uPlot.iife.min.js"></script>
   <script src="/static/common.js"></script>
   <script src="/static/settings.js"></script>
 </body>

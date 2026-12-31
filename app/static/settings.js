@@ -798,6 +798,129 @@
     finally { btn.disabled = false; }
   });
 
+  // ---- check the energy history ----------------------------------------------------------------
+
+  let ecEvents = [];
+
+  const ecBoxes = () => [...document.querySelectorAll("#ec-list input[type=checkbox]")];
+  const WINDOW = 3 * 3600;   // plots show this much before and after the value
+  const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  let ecObserver = null;
+
+  function ecSync() {
+    const boxes = ecBoxes(), on = boxes.filter((b) => b.checked).length;
+    const all = $("#ec-all");
+    all.checked = on > 0 && on === boxes.length;
+    all.indeterminate = on > 0 && on < boxes.length;
+    $("#ec-repair").disabled = on === 0;
+    $("#ec-repair").textContent = on ? `Repair ${on} selected` : "Repair selected";
+    $("#ec-count").textContent = `${on} of ${boxes.length} ticked`;
+  }
+
+  const ecWhen = (t) => new Date(t * 1000).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  /** One small chart: `vals` against time, the 15 minutes of the suspicious value shaded. */
+  function ecPlot(host, ev, t, vals, opts) {
+    const muted = cssv("--muted"), line = cssv("--line");
+    const font = "12px system-ui, sans-serif";
+    const mark = (u) => {
+      const { ctx, bbox } = u;
+      const x0 = Math.round(u.valToPos(ev.bucket, "x", true)), x1 = Math.round(u.valToPos(ev.bucket + 900, "x", true));
+      ctx.save();
+      ctx.fillStyle = cssv("--danger") + "26";
+      ctx.fillRect(x0, bbox.top, Math.max(x1 - x0, 2), bbox.height);
+      ctx.restore();
+    };
+    const series = opts.bars
+      ? { stroke: opts.color, fill: opts.color + "c0", width: 0, points: { show: false }, paths: uPlot.paths.bars({ size: [0.9, 40], gap: 0 }) }
+      : { stroke: opts.color, width: 1.5, fill: opts.color + "22", spanGaps: false, points: { show: false } };
+    const plot = new uPlot({
+      width: host.clientWidth || 300, height: 120, padding: [8, 4, 0, 0], legend: { show: false },
+      cursor: { show: false }, select: { show: false },
+      scales: { x: { time: true, range: () => [ev.when - WINDOW, ev.when + WINDOW] }, y: { range: (u, lo, hi) => [0, Math.max(hi || 0, opts.min) * 1.1] } },
+      axes: [
+        { stroke: muted, font, size: 24, ticks: { show: false }, grid: { show: false } },
+        { stroke: muted, font, size: opts.axisSize, ticks: { show: false }, grid: { stroke: line, width: 1 }, values: (u, v) => v.map(opts.axis) },
+      ],
+      series: [{}, series],
+      hooks: { drawClear: [mark] },
+    }, [t, vals], host);
+    return plot;
+  }
+
+  async function ecDraw(item, ev) {
+    const [pw, ew] = item.querySelectorAll(".ec-plot");
+    try {
+      const h = await api(`/api/history?device=${ev.device_id}&from=${ev.when - WINDOW}&to=${ev.when + WINDOW}&points=180`);
+      pw.replaceChildren(); ew.replaceChildren();
+      ecPlot(pw, ev, h.t, h.p_avg, { color: cssv("--accent") || "#2846c8", min: 20, axisSize: 44, axis: (x) => `${Math.round(x)} W` });
+      ecPlot(ew, ev, h.t, h.e_wh, { color: cssv("--danger"), bars: true, min: 1, axisSize: 74, axis: (x) => fmt.energy(x) });
+    } catch (err) { pw.textContent = err.message; }
+  }
+
+  function ecRender(r) {
+    ecEvents = r.events;
+    if (ecObserver) ecObserver.disconnect();
+    $("#ec-limit").textContent = `about ${(r.max_watts / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kW`;
+    $("#ec-result").hidden = !r.events.length;
+    if (!r.events.length) { $("#ec-msg").textContent = "No impossible values found. The history looks fine."; return; }
+    $("#ec-msg").textContent = r.found > r.events.length
+      ? `${r.found} suspicious values found. The biggest ${r.events.length} are listed; repair them and check again for the rest.`
+      : `${r.found} suspicious value${r.found === 1 ? "" : "s"} found.`;
+    ecObserver = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        ecObserver.unobserve(en.target);
+        ecDraw(en.target, ecEvents[Number(en.target.dataset.i)]);
+      }
+    }, { rootMargin: "300px" });
+    $("#ec-list").replaceChildren(...r.events.map((e, i) => {
+      e.bucket = Math.floor(e.when / 900) * 900;
+      const id = `ec-box-${i}`;
+      const box = el("input", { type: "checkbox", checked: true, id, "data-id": e.id });
+      box.addEventListener("change", ecSync);
+      const item = el("li", { class: "ec-item", "data-i": String(i) },
+        el("div", { class: "ec-head" },
+          el("label", { for: id, class: "check" }, box, el("span", { class: "ec-who", text: `${e.device}, ${ecWhen(e.when)}` })),
+          el("span", { class: "ec-nums" },
+            el("span", { class: "bad", text: fmt.energy(e.recorded_wh) }), " recorded, ",
+            `${fmt.energy(e.replacement_wh)} after repair (at most ${fmt.energy(e.limit_wh)} is possible)`)),
+        el("div", { class: "ec-plots" },
+          el("div", { class: "ec-cell" }, el("div", { class: "ec-cap", text: "Power" }), el("div", { class: "ec-plot" })),
+          el("div", { class: "ec-cell" }, el("div", { class: "ec-cap", text: "Energy recorded in each interval (the shaded 15 minutes hold the value)" }), el("div", { class: "ec-plot" }))));
+      ecObserver.observe(item);
+      return item;
+    }));
+    ecSync();
+  }
+
+  async function ecRun() {
+    const btn = $("#ec-run");
+    btn.disabled = true;
+    $("#ec-msg").textContent = "Checking the saved history\u2026";
+    try { ecRender(await api("/api/energy-check", { method: "POST", body: {} })); }
+    catch (err) { $("#ec-msg").textContent = err.message; toast(err.message); }
+    finally { btn.disabled = false; }
+  }
+  $("#ec-run").addEventListener("click", ecRun);
+  $("#ec-all").addEventListener("change", (e) => { for (const b of ecBoxes()) b.checked = e.currentTarget.checked; ecSync(); });
+  $("#ec-repair").addEventListener("click", async (e) => {
+    const ids = ecBoxes().filter((b) => b.checked).map((b) => b.dataset.id);
+    if (!ids.length) return;
+    if (!confirm(`Repair ${ids.length} value${ids.length === 1 ? "" : "s"}? The Pi saves a copy of its database first. Totals and costs over those moments change.`)) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const r = await api("/api/energy-repair", { method: "POST", body: { ids } });
+      await ecRun();
+      const note = r.copy ? ` The database as it was is saved as ${r.copy} in the Pi's data folder (repair-copies).` : "";
+      $("#ec-msg").textContent = r.repaired
+        ? `Repaired ${r.repaired} value${r.repaired === 1 ? "" : "s"}, ${fmt.energy(r.removed_wh)} taken out.${note} ${$("#ec-msg").textContent}`
+        : `Nothing to repair: those values had changed already. ${$("#ec-msg").textContent}`;
+    } catch (err) { toast(err.message); }
+    finally { ecSync(); }
+  });
+
   SM.stream({ clock() { load(); } });
   initChrome("settings");
   load();
