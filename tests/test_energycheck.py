@@ -134,6 +134,28 @@ def test_a_small_plug_cannot_have_used_kwh_in_a_long_gap_whatever_the_gap(db):
     assert len(events) == 1 and events[0]["device"] == "Dryer" and events[0]["limit_wh"] < 700
 
 
+def test_energy_that_does_not_match_the_power_is_found_where_there_are_readings(db):
+    # a plug that once ran at 800 W (so its ceiling is high), then 120 W, with 25 Wh landing in one minute:
+    # under every ceiling, but the readings of that minute add up to 2 Wh
+    fill(db, 1, T0, 20, 800.0)
+    spike_at = T0 + 20 * 60 + 600
+    fill(db, 1, T0 + 20 * 60, 40, 120.0, spikes={spike_at: 25.0})
+    roll(db, T0 + 4 * 3600)
+    db.execute("DELETE FROM readings")                      # only the minute and 15 minute layers are left
+    events = energycheck.scan(db, MAX_W)
+    assert len(events) == 1 and events[0]["power_wh"] is not None and events[0]["power_wh"] < 5
+    assert events[0]["recorded_wh"] > 25
+
+
+def test_honest_energy_that_matches_the_power_is_left_alone(db):
+    fill(db, 1, T0, 20, 800.0)
+    fill(db, 1, T0 + 20 * 60, 40, 120.0)
+    # a kettle for a few minutes: power and energy rise together
+    fill(db, 1, T0 + 60 * 60, 10, 2200.0)
+    roll(db, T0 + 4 * 3600)
+    assert energycheck.scan(db, MAX_W) == []
+
+
 def test_a_repair_asked_for_a_value_that_is_fine_changes_nothing(db):
     fill(db, 1, T0, 30)
     roll(db, T0 + 3600)

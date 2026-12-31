@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.15
 
+- The energy check also compares the recorded energy with the power readings of the same minute or quarter hour, wherever there are readings all the way through. Energy that is more than three times what the power adds up to is listed, and the line says what the power readings add up to. This catches wrong energy that stays below the other limits.
 - The energy check judges a plug by the most it has averaged over 15 minutes, not by its single highest instant, so one start-up spike can't loosen the limit. Each suspicious value now says what it means as an average power (for example "1.2 kW over the 8 h since the reading before, and this plug has never averaged more than 270 W").
 
 ## 0.1.14

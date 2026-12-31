@@ -859,6 +859,7 @@
   }
 
   function ecWhy(e) {
+    if (e.power_wh != null) return `The power readings of that time add up to only ${fmt.energy(e.power_wh)}, so the recorded energy doesn't match what the plug was doing.`;
     const h = e.gap_s >= 5400 ? `${Math.round(e.gap_s / 360) / 10} h` : e.gap_s >= 90 ? `${Math.round(e.gap_s / 60)} min` : `${Math.round(e.gap_s)} s`;
     const kw = (w) => w >= 1000 ? `${(w / 1000).toFixed(1)} kW` : `${Math.round(w)} W`;
     return `That is ${kw(e.implied_w)} on average over the ${h} since the reading before`
@@ -892,7 +893,7 @@
           el("span", { class: "ec-nums" },
             el("span", { class: "bad", text: fmt.energy(e.recorded_wh) }), " recorded, ",
             `${fmt.energy(e.replacement_wh)} after repair (at most ${fmt.energy(e.limit_wh)} is possible)`),
-          e.implied_w ? el("div", { class: "ec-why", text: ecWhy(e) }) : ""),
+          (e.power_wh != null || e.implied_w) ? el("div", { class: "ec-why", text: ecWhy(e) }) : ""),
         el("div", { class: "ec-plots" },
           el("div", { class: "ec-cell" }, el("div", { class: "ec-cap", text: "Power" }), el("div", { class: "ec-plot" })),
           el("div", { class: "ec-cell" }, el("div", { class: "ec-cap", text: "Energy recorded in each interval (the shaded 15 minutes hold the value)" }), el("div", { class: "ec-plot" }))));

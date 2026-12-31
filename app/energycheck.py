@@ -35,6 +35,13 @@ KEEP_COPIES = 3
 _SLACK = {"raw": 3.0, "1m": 30.0, "15m": 60.0}
 _BUCKET = {"raw": 0, "1m": 60, "15m": 900}
 
+# Where there are readings all the way through, the energy has to match the power: the power readings
+# of that stretch, added up, are what the plug used. Three times that plus a little for the plug's own
+# measuring offset is generous; a restored counter is off by a factor of hundreds.
+_COVERED_S = 30          # a reading at least this often counts as "all the way through"
+_MISMATCH = 3.0
+_MISMATCH_FLOOR_WH = 5.0
+
 _RAW = """
 SELECT device_id, ts, power_w, e_delta_wh, gap, before FROM (
   SELECT device_id, ts, power_w, e_delta_wh,
@@ -66,9 +73,13 @@ def _find(db: Database, max_w: float) -> list[dict[str, Any]]:
     for dev, ts, power, e, gap, before in db.query(_RAW):
         secs = (gap or 3600) + _SLACK["raw"]
         limit = bound(dev, secs, power, before)
+        seen = None
+        if gap is not None and gap <= _COVERED_S:       # readings all the way: the power says what was used
+            seen = max(power or 0.0, before or 0.0) * secs / 3600.0
+            limit = min(limit, _MISMATCH * seen + _MISMATCH_FLOOR_WH)
         if e > limit:
             found.append({"layer": "raw", "device_id": dev, "ts": ts, "recorded": e, "limit": limit,
-                          "gap": gap, "peak": peaks.get(dev),
+                          "gap": gap, "peak": peaks.get(dev), "seen": seen,
                           "estimate": (power or 0.0) * min(gap or 60, 60) / 3600.0})
     for layer, table in (("1m", "rollup_1m"), ("15m", "rollup_15m")):
         size = _BUCKET[layer]
@@ -76,9 +87,13 @@ def _find(db: Database, max_w: float) -> list[dict[str, Any]]:
             avg = p_sum / n if n else 0.0
             secs = max(gap or size, size) + _SLACK[layer]
             limit = bound(dev, secs, avg, before)
+            seen = None
+            if n * _COVERED_S >= size and (gap or size) <= size * 1.5:   # a reading every 30 s or better
+                seen = max(avg, before or 0.0) * secs / 3600.0
+                limit = min(limit, _MISMATCH * seen + _MISMATCH_FLOOR_WH)
             if e > limit:
                 found.append({"layer": layer, "device_id": dev, "ts": ts, "recorded": e, "limit": limit,
-                              "gap": gap, "peak": peaks.get(dev),
+                              "gap": gap, "peak": peaks.get(dev), "seen": seen,
                               "estimate": avg * size / 3600.0})
     return found
 
@@ -102,7 +117,7 @@ def scan(db: Database, max_w: float) -> list[dict[str, Any]]:
                 "when": f["ts"], "recorded_wh": f["recorded"], "limit_wh": f["limit"],
                 "replacement_wh": f["estimate"], "layers": [],
                 # what the value would mean as an average: energy over the time since the reading before
-                "gap_s": f["gap"], "peak_w": f["peak"],
+                "gap_s": f["gap"], "peak_w": f["peak"], "power_wh": f["seen"],
                 "implied_w": f["recorded"] * 3600.0 / f["gap"] if f["gap"] else None,
             }
         else:
