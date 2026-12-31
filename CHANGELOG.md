@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.13
 
 - The energy check and the live protection now also catch a plug's lifetime total counted at once after a long gap without readings (for example while the multiplug was off). A rating of 4 kW allowed about 12 kWh in three hours, so those spikes passed; now the power readings on both sides of the gap are compared too, and a plug that drew 120 W before and after can't have used 9 kWh in between.
 
