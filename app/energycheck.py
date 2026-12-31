@@ -8,7 +8,8 @@ every total and cost over them.
 The check looks at all three layers of the history (raw readings, 1 minute and 15 minute rollups) for
 values bigger than a plug can have used in the time since the previous one: either more than its rating
 allows, or far more than the power readings on either side of a gap (a plug drawing 120 W before and after
-three hours without readings did not use 9 kWh in them). Each find is grouped by
+three hours without readings did not use 9 kWh in them), or more than the plug has ever been seen able
+to draw (its own highest reading, plus half again). Each find is grouped by
 the 15 minutes it falls in, so the person sees one line per event and picks which to repair. A repair
 replaces the value with what the power readings say was used, and takes the difference out of the layers
 above it, so every chart and total agrees again.
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .db import Database
-from .monitor import plausible_from_power, plausible_wh
+from .monitor import PEAKS, plausible_from_peak, plausible_from_power, plausible_wh
 
 log = logging.getLogger(__name__)
 
@@ -53,9 +54,18 @@ SELECT device_id, ts, n, p_sum, e_wh, gap, before FROM (
 def _find(db: Database, max_w: float) -> list[dict[str, Any]]:
     """Every entry, at any layer, that is more than a plug could have used."""
     found: list[dict[str, Any]] = []
+    peaks = {d: p or 0.0 for d, p in db.query(PEAKS)}
+
+    def bound(dev: int, secs: float, *around: float | None) -> float:
+        """The least of: what the rating allows, what the power on either side allows, and what the plug's
+        own highest reading ever allows."""
+        lim = min(plausible_wh(secs, max_w), plausible_from_power(secs, *around))
+        by_peak = plausible_from_peak(secs, peaks.get(dev))
+        return lim if by_peak is None else min(lim, by_peak)
+
     for dev, ts, power, e, gap, before in db.query(_RAW):
         secs = (gap or 3600) + _SLACK["raw"]
-        limit = min(plausible_wh(secs, max_w), plausible_from_power(secs, power, before))
+        limit = bound(dev, secs, power, before)
         if e > limit:
             found.append({"layer": "raw", "device_id": dev, "ts": ts, "recorded": e, "limit": limit,
                           "estimate": (power or 0.0) * min(gap or 60, 60) / 3600.0})
@@ -64,7 +74,7 @@ def _find(db: Database, max_w: float) -> list[dict[str, Any]]:
         for dev, ts, n, p_sum, e, gap, before in db.query(_ROLLUP.format(table=table)):
             avg = p_sum / n if n else 0.0
             secs = max(gap or size, size) + _SLACK[layer]
-            limit = min(plausible_wh(secs, max_w), plausible_from_power(secs, avg, before))
+            limit = bound(dev, secs, avg, before)
             if e > limit:
                 found.append({"layer": layer, "device_id": dev, "ts": ts, "recorded": e, "limit": limit,
                               "estimate": avg * size / 3600.0})

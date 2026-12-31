@@ -76,3 +76,13 @@ def test_a_long_gap_does_not_hide_a_lifetime_total_counted_at_once():
     assert glitch and d < 3.5 * 1000
     # a plug that really worked hard in the gap (700 W around it) keeps its 1.5 kWh
     assert checked_delta(0.0, 1500.0, 3 * 3600.0, 700.0, 4000, 700.0) == (1500.0, False)
+
+
+def test_a_counter_that_falls_after_a_long_gap_is_judged_by_the_plugs_own_peak():
+    # 40 W dryer, 9 h unseen, counter fell and the 2.3 kWh total would be counted whole
+    d, glitch = checked_delta(2300.0, 2299.0, 9 * 3600.0, 40.0, 4000, 40.0, 100.0)
+    assert glitch and d < 1
+    # a counter that only rises is honest energy even if it is more than the peak suggests
+    assert checked_delta(100.0, 2300.0, 9 * 3600.0, 40.0, 4000, 40.0, 100.0) == (2200.0, False)
+    # a true reset to a small value is still counted
+    assert checked_delta(2300.0, 5.0, 9 * 3600.0, 40.0, 4000, 40.0, 100.0) == (5.0, False)

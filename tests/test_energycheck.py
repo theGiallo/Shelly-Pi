@@ -124,6 +124,16 @@ def test_a_lifetime_total_after_a_long_offline_gap_is_still_found(db):
     assert totals(db, 1)[0] == pytest.approx(totals(db, 1)[2], rel=1e-3) and totals(db, 1)[0] < 200
 
 
+def test_a_small_plug_cannot_have_used_kwh_in_a_long_gap_whatever_the_gap(db):
+    # a 40 W dryer, nothing for 8 hours, then 2.3 kWh at once: 8 h at 1.5x its highest reading is about 0.5 kWh
+    fill(db, 2, T0, 20, 40.0)
+    back = T0 + 20 * 60 + 8 * 3600
+    fill(db, 2, back, 20, 40.0, spikes={back: 2300.0})
+    roll(db, back + 3 * 3600)
+    events = energycheck.scan(db, MAX_W)
+    assert len(events) == 1 and events[0]["device"] == "Dryer" and events[0]["limit_wh"] < 700
+
+
 def test_a_repair_asked_for_a_value_that_is_fine_changes_nothing(db):
     fill(db, 1, T0, 30)
     roll(db, T0 + 3600)

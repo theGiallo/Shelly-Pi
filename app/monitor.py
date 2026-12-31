@@ -71,6 +71,13 @@ def energy_delta(prev: float | None, cur: float | None) -> float:
     return d if d >= 0 else cur
 
 
+PEAKS = (
+    "SELECT device_id, MAX(p) FROM (SELECT device_id, MAX(p_max) AS p FROM rollup_15m GROUP BY device_id "
+    "UNION ALL SELECT device_id, MAX(p_max) FROM rollup_1m GROUP BY device_id "
+    "UNION ALL SELECT device_id, MAX(power_w) FROM readings GROUP BY device_id) GROUP BY device_id"
+)
+
+
 def plausible_wh(seconds: float, max_w: float) -> float:
     """The most energy a plug rated for `max_w` can have used in `seconds`, with room for timing jitter."""
     return max_w * (max(seconds, 0.0) + 2.0) / 3600.0 * 1.1 + 1.0
@@ -86,9 +93,17 @@ def plausible_from_power(seconds: float, *powers: float | None) -> float:
     return max(1000.0, 3.0 * seen) * (max(seconds, 0.0) + 2.0) / 3600.0 * 1.1 + 1.0
 
 
+def plausible_from_peak(seconds: float, peak_w: float | None) -> float | None:
+    """The most a plug can have used in `seconds` if it never draws more than 1.5 times the most it was
+    ever seen drawing. None when no peak is known."""
+    if not peak_w or peak_w <= 0:
+        return None
+    return max(50.0, 1.5 * peak_w) * (max(seconds, 0.0) + 2.0) / 3600.0 * 1.1 + 1.0
+
+
 def checked_delta(
     prev: float | None, cur: float | None, elapsed: float | None, power_w: float | None, max_w: float,
-    prev_power_w: float | None = None,
+    prev_power_w: float | None = None, peak_w: float | None = None,
 ) -> tuple[float, bool]:
     """energy_delta, unless it is more than a plug could have used in `elapsed` seconds.
 
@@ -99,6 +114,12 @@ def checked_delta(
     if elapsed is None:
         return d, False
     limit = min(plausible_wh(elapsed, max_w), plausible_from_power(elapsed, power_w, prev_power_w))
+    if prev is not None and cur is not None and cur < prev:
+        # the counter went backwards, which is how a restart looks: here the plug's own record of what it
+        # ever drew is the yardstick (a real unseen burst makes the counter rise, never fall)
+        by_peak = plausible_from_peak(elapsed, peak_w)
+        if by_peak is not None:
+            limit = min(limit, by_peak)
     if d <= limit:
         return d, False
     estimate = max(power_w or 0.0, 0.0) * min(max(elapsed, 0.0), 60.0) / 3600.0
@@ -121,6 +142,7 @@ class Monitor:
         self.energy_last: dict[int, float | None] = {}
         self.energy_last_at: dict[int, float] = {}     # monotonic time of that counter reading
         self.power_last: dict[int, float | None] = {}  # the power read with it
+        self.power_peak: dict[int, float] = {}         # the most each plug has been seen drawing
         self._last_stored: dict[int, int] = {}         # wall time of each plug's newest stored reading at start-up
         self.buffer: list[Pending] = []
         self._inflight: list[Pending] = []
@@ -136,6 +158,8 @@ class Monitor:
     async def start(self) -> None:
         self._last_stored = dict(await asyncio.to_thread(
             self.db.query, "SELECT device_id, MAX(ts) FROM readings GROUP BY device_id"))
+        for dev_id, peak in await asyncio.to_thread(self.db.query, PEAKS):
+            self.power_peak[dev_id] = peak or 0.0
         for dev in await asyncio.to_thread(self.db.list_devices):
             self.add_device(dev)
         self._bg = [
@@ -191,6 +215,7 @@ class Monitor:
         self.energy_last.pop(dev_id, None)
         self.energy_last_at.pop(dev_id, None)
         self.power_last.pop(dev_id, None)
+        self.power_peak.pop(dev_id, None)
         self.buffer = [p for p in self.buffer if p.device_id != dev_id]
         self.publish({"type": "devices"})
 
@@ -231,9 +256,10 @@ class Monitor:
         live.last_ok_mono = now_m
         live.sample = sample
         elapsed = self._since_last_counter(dev_id, now_m)
+        self.power_peak[dev_id] = max(self.power_peak.get(dev_id, 0.0), sample.power_w or 0.0)
         delta, glitch = checked_delta(
             self.energy_last.get(dev_id), sample.energy_wh, elapsed, sample.power_w, self.settings.max_plug_watts,
-            self.power_last.get(dev_id))
+            self.power_last.get(dev_id), self.power_peak.get(dev_id))
         if glitch:
             log.warning(
                 "%s: the energy counter went from %s to %s Wh in %.0f s, which a plug can't use; "
