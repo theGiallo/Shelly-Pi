@@ -381,9 +381,10 @@
     renderSums();
   }
 
-  function sumItem(label, value, sub) {
+  function sumItem(label, value, sub, perDay) {
     return el("div", { class: "sum" }, el("span", { class: "sum-label", text: label }),
-      el("span", { class: "sum-value", text: value }), sub ? el("span", { class: "sum-sub", text: sub }) : null);
+      el("span", { class: "sum-value", text: value }), sub ? el("span", { class: "sum-sub", text: sub }) : null,
+      perDay ? el("span", { class: "sum-sub", text: perDay }) : null);
   }
 
   /** Today and the chart's range as energy and (when a price is set) cost, plus the price right now. */
@@ -400,7 +401,12 @@
     if (rowsLoaded.length) {
       const wh = rowsLoaded.reduce((a, r2) => a + r2.sumWh, 0);
       const cost = rowsLoaded.reduce((a, r2) => a + (r2.sumCost || 0), 0);
-      items.push(sumItem(rangeLabel(), fmt.energy(wh), hasCost ? fmt.money(cost, tariff) : null));
+      // the daily average only means something over a day or more
+      const w = chartWindow(), days = (w.to - w.from) / 86400;
+      const perDay = days >= 0.95
+        ? [`${fmt.energy(wh / days)}/day`, hasCost ? `${fmt.money(cost / days, tariff)}/day` : null].filter(Boolean).join(" \u00b7 ")
+        : null;
+      items.push(sumItem(rangeLabel(), fmt.energy(wh), hasCost ? fmt.money(cost, tariff) : null, perDay));
     }
     if (hasCost && tariff.now) {
       items.push(sumItem("Price now", fmt.price(tariff.now.price, tariff), tariff.now.slot || "Base price"));
@@ -734,25 +740,37 @@
   function attachSelect(u) {
     const over = u.over;
     over.style.touchAction = "pan-y";           // a sideways drag selects; an up-down drag still scrolls the page
-    let from = null, moved = false;
+    // drag = null, or what a drag in progress does: a new selection from x ("new"), or one moved edge ("from" / "to")
+    let drag = null;
     const xOf = (e) => Math.max(0, Math.min(over.clientWidth, e.clientX - over.getBoundingClientRect().left));
+    const reach = (e) => (e.pointerType === "touch" ? 16 : 7);   // how close counts as "on the edge"
+    /** The edge of the selection within reach of this pointer, if any (the nearer one when both are). */
+    const edgeAt = (e) => {
+      if (!sel) return null;
+      const x = xOf(e);
+      const da = Math.abs(u.valToPos(sel.from, "x") - x), db = Math.abs(u.valToPos(sel.to, "x") - x);
+      const near = Math.min(da, db);
+      return near <= reach(e) ? (da <= db ? "from" : "to") : null;
+    };
     over.addEventListener("pointerdown", (e) => {
       if (e.button) return;
-      from = xOf(e); moved = false;
+      const edge = edgeAt(e);
+      drag = edge ? { edge, fixed: sel[edge === "from" ? "to" : "from"], moved: true }
+        : { edge: null, x0: xOf(e), moved: false };
       over.setPointerCapture(e.pointerId);
     });
     over.addEventListener("pointermove", (e) => {
-      if (from == null) return;
+      if (!drag) { over.style.cursor = edgeAt(e) ? "col-resize" : ""; return; }
       const x = xOf(e);
-      if (!moved && Math.abs(x - from) < 5) return;
-      moved = true;
-      const a = u.posToVal(Math.min(from, x), "x"), b = u.posToVal(Math.max(from, x), "x");
-      sel = { from: a, to: b };
+      if (!drag.moved && Math.abs(x - drag.x0) < 5) return;
+      drag.moved = true;
+      // an edge dragged past the other one just swaps the roles, so from stays before to
+      const t = u.posToVal(x, "x"), o = drag.edge ? drag.fixed : u.posToVal(drag.x0, "x");
+      sel = { from: Math.min(t, o), to: Math.max(t, o) };
       renderSelection();
     });
-    const end = () => { if (from != null && !moved) clearSelection(); from = null; };   // a plain click lets go
-    over.addEventListener("pointerup", end);
-    over.addEventListener("pointercancel", () => { from = null; });
+    over.addEventListener("pointerup", () => { if (drag && !drag.moved) clearSelection(); drag = null; });   // a plain click lets go
+    over.addEventListener("pointercancel", () => { drag = null; });
     over.addEventListener("dblclick", clearSelection);
   }
 
@@ -777,8 +795,8 @@
   }
 
   /** The reading at one moment: the bucket it falls in (power), or the running total up to it (energy, cost). */
-  function readingAt(h, raw, t) {
-    if (modeId === "power") {
+  function readingAt(h, raw, t, running = modeId !== "power") {
+    if (!running) {
       const i = Math.floor((t - h.t[0]) / h.step);
       return i >= 0 && i < raw.length ? raw[i] : null;
     }
@@ -855,12 +873,16 @@
       const h = lastHistory.get(d.id), raw = modeId === "cost" ? h.cost : modeId === "energy" ? h.e_wh : h.p_avg;
       if (!raw) return null;
       const a = readingAt(h, raw, sel.from), b = readingAt(h, raw, sel.to);
-      return { d, a, b, delta: a == null || b == null ? null : b - a, step: h.step };
+      // energy and cost used inside the span, whatever the chart shows, for the per day columns
+      const used = (series) => (series ? readingAt(h, series, sel.to, true) - readingAt(h, series, sel.from, true) : null);
+      return { d, a, b, delta: a == null || b == null ? null : b - a, step: h.step, wh: used(h.e_wh), cost: used(h.cost) };
     }).filter(Boolean);
     if (!data.length) { box.hidden = true; return; }
     const sum = (k) => (data.every((r) => r[k] == null) ? null : data.reduce((t, r) => t + (r[k] || 0), 0));
-    const all = [...data.map((r) => ({ name: r.d.name, color: colorOf(r.d.id), a: r.a, b: r.b, delta: r.delta }))];
-    if (data.length > 1) all.push({ name: "Total", total: true, a: sum("a"), b: sum("b"), delta: sum("delta") });
+    const all = [...data.map((r) => ({ name: r.d.name, color: colorOf(r.d.id), a: r.a, b: r.b, delta: r.delta, wh: r.wh, cost: r.cost }))];
+    if (data.length > 1) all.push({ name: "Total", total: true, a: sum("a"), b: sum("b"), delta: sum("delta"), wh: sum("wh"), cost: sum("cost") });
+    const days = (sel.to - sel.from) / 86400;
+    const hasCost = !!(tariff && tariff.enabled) && all.some((r) => r.cost != null);
 
     const biggest = Math.max(0, ...all.flatMap((r) => [r.a, r.b].map((v) => Math.abs(v || 0))));
     const f = describe(biggest, data[0].step);
@@ -869,13 +891,16 @@
 
     renderWhen();
     $("#sel-table").replaceChildren(
-      el("thead", {}, el("tr", {}, ...["Plug", "Start", "End", "Delta"].map((t, i) => el("th", { scope: "col", text: t })))),
+      el("thead", {}, el("tr", {}, ...["Plug", "Start", "End", "Delta", "Energy per day", ...(hasCost ? ["Cost per day"] : [])]
+        .map((t) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, ...all.map((r) => {
         const sw = el("span", { class: "sw", "aria-hidden": "true" });
         if (r.color) sw.style.background = r.color; else sw.hidden = true;
         return el("tr", { class: r.total ? "grand" : "" },
           el("th", { scope: "row" }, el("span", { class: "who" }, sw, el("span", { text: r.name }))),
-          el("td", { text: text(r.a) }), el("td", { text: text(r.b) }), el("td", { text: diff(r.delta) }));
+          el("td", { text: text(r.a) }), el("td", { text: text(r.b) }), el("td", { text: diff(r.delta) }),
+          el("td", { text: r.wh == null ? "\u2013" : fmt.energy(r.wh / days) }),
+          ...(hasCost ? [el("td", { text: r.cost == null ? "\u2013" : fmt.money(r.cost / days, tariff) })] : []));
       })));
     box.hidden = false;
   }
