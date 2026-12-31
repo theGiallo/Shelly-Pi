@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The tooltip on a chart no longer covers the lines or the dates on the axis. It sits beside the pointer in the free space above the drawn data, or above the chart when there is none.
 - Drag across any chart to pick a stretch of time. Every chart shades it, and a table under the legend shows each plug's value at the start and at the end of it, and the difference (Delta). For energy and cost these are running totals since the left edge of the chart, so Delta is what was used inside the span; for power they are the readings at the two moments. Click, double-click, Esc or **Clear selection** lets go, and changing the range does too. Click either date above the table to type an exact time. It works with a finger as well: drag sideways on the chart.
 
 ## 0.1.9

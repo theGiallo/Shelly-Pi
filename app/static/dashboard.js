@@ -491,6 +491,38 @@
   const yRange = (max) => [0, modeId === "power" ? Math.max(5, max * 1.2) : (max > 0 ? max * 1.15 : 1)];
   const whenText = (t) => new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
+  /**
+   * Put a chart's tooltip beside the cursor, in the free space above the drawn data, so it covers
+   * neither the lines nor the dates on the axis. If it fits nowhere above the data on either side
+   * of the cursor it floats above the chart instead.
+   */
+  function placeTip(u, tip, host) {
+    const over = u.over, w = tip.offsetWidth, h = tip.offsetHeight, cx = u.cursor.left;
+    const gap = 6, last = u.data[0].length - 1;
+    const series = u.data.slice(1);
+    /** Screen height (in the plot) of the highest thing drawn between two x positions. */
+    const dataTop = (x0, x1) => {
+      const i0 = Math.max(0, u.posToIdx(x0)), i1 = Math.min(last, u.posToIdx(x1));
+      let top = Infinity;
+      for (const arr of series) for (let i = i0; i <= i1; i++) {
+        if (arr[i] != null) top = Math.min(top, u.valToPos(arr[i], "y"));
+      }
+      return top;                                   // Infinity when nothing is drawn there: all of it is free
+    };
+    const left = (x) => `${over.offsetLeft + x}px`;
+    for (const x of [cx + 12, cx - 12 - w]) {
+      if (x < 0 || x + w > over.clientWidth) continue;
+      if (dataTop(x, x + w) - gap >= h) {
+        tip.style.left = left(x);
+        tip.style.top = `${over.offsetTop}px`;
+        return;
+      }
+    }
+    const x = Math.max(0, Math.min(cx + 12, over.clientWidth - w));
+    tip.style.left = left(x);
+    tip.style.top = `${-h - gap}px`;
+  }
+
   function drawChart(row, h, devId) {
     const { chart: host } = row.refs;
     const base = quantity(h);
@@ -533,8 +565,7 @@
           if (v == null) { tip.style.display = "none"; return; }
           tip.textContent = `${row.fmt.tip(v)}, ${whenText(row.times[i])}`;
           tip.style.display = "block";
-          const x = u.over.offsetLeft + u.cursor.left + 10;
-          tip.style.left = `${Math.max(0, Math.min(x, host.clientWidth - tip.offsetWidth))}px`;
+          placeTip(u, tip, host);
         }],
       },
     };
@@ -642,8 +673,7 @@
           stack.tip.replaceChildren(el("div", { text: whenText(stack.times[i]) }), ...(stacked ? rowsEl.reverse() : rowsEl),
             el("div", { class: "total", text: `Total: ${f.tip(stack.total[i] * sc)}` }));
           stack.tip.style.display = "block";
-          const x = u.over.offsetLeft + u.cursor.left + 12;
-          stack.tip.style.left = `${Math.max(0, Math.min(x, stack.host.clientWidth - stack.tip.offsetWidth))}px`;
+          placeTip(u, stack.tip, stack.host);
         }],
       },
     }, data, stack.host);
