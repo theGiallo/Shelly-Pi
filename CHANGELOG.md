@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.12
 
 - Fixed spikes of several kWh in the energy and cost of a plug that restarted. A restarting plug can report an energy counter slightly below the last one; the Pi took that for a reset and counted the plug's whole lifetime total as used in one reading. Now a reading that uses more than a plug can draw since the previous one (4 kW, `max_plug_watts`) is not trusted, and the energy is worked out from the power reading instead. The Pi's log says when this happens.
 - Settings has **Check the energy history**. It looks through the saved history for values that are more than a plug can use and lists them, each with a chart of the plug's power and recorded energy for three hours either side, all ticked: untick the ones to keep (or use Select all) and press Repair. The ticked values are replaced by what the power readings say was used, the totals above them are corrected to match, and the Pi saves a copy of its database first (the last three are kept in `repair-copies`).
