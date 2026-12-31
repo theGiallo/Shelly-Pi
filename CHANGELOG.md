@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- After an update the dashboard could keep running an old script from the browser's cache, so new buttons were missing until a forced reload. The browser now checks with the Pi before reusing any page file, which costs a few bytes when nothing changed.
+
 ## 0.1.10
 
 - The tooltip on a chart no longer covers the lines or the dates on the axis. It sits beside the pointer in the free space above the drawn data, or above the chart when there is none.

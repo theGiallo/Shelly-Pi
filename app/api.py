@@ -145,6 +145,20 @@ class TariffBody(BaseModel):
     changes: list[PriceChangeBody] = Field(default_factory=list, max_length=tariff_mod.MAX_CHANGES)
 
 
+class RevalidatedFiles(StaticFiles):
+    """Static files the browser must check with the Pi before reusing.
+
+    Without this header a browser may keep an old dashboard.js for hours, going by the file's age, and an
+    updated page then runs against the old script. The check is cheap (the file's ETag, answered with
+    "304 Not Modified" when nothing changed).
+    """
+
+    async def get_response(self, path, scope):
+        r = await super().get_response(path, scope)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
 def create_app(
     settings: Settings | None = None,
     time_fn: Callable[[], float] = time.time,
@@ -230,7 +244,7 @@ def create_app(
     app.get("/", include_in_schema=False)(page("index.html"))
     app.get("/add", include_in_schema=False)(page("add.html"))
     app.get("/settings", include_in_schema=False)(page("settings.html"))
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", RevalidatedFiles(directory=STATIC), name="static")
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict:

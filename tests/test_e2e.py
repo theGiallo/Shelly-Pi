@@ -280,3 +280,14 @@ def test_bill_period_rejects_bad_dates(run_app):
         r = h.client.put("/api/bill-period", json=body)
         assert r.status_code == 422 and word in r.json()["detail"], (body, r.text)
     assert h.client.get("/api/bill-period").json()["bill"] is None
+
+
+def test_static_files_are_revalidated(run_app):
+    """An updated page must not run against a script the browser kept from the old version."""
+    h = run_app()
+    r = h.client.get("/static/dashboard.js")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    again = h.client.get("/static/dashboard.js", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304
+    assert h.client.get("/static/vendor/uPlot.iife.min.js").headers["cache-control"] == "no-cache"
+    assert h.client.get("/static/nothing.js").status_code == 404
