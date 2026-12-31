@@ -731,9 +731,9 @@
   // ---- dragging a span on a chart -----------------------------------------------------------------
   //
   // Drag across any chart to pick a stretch of time. Every chart shades it, and a table under the
-  // legend gives each plug's value at the start and at the end of it, and the difference. For energy
-  // and cost those are running totals since the left edge of the chart, so the difference is what the
-  // plug used inside the span; for power they are the readings at the two moments.
+  // legend gives each plug's cost, energy and power at the start and at the end of it, and the
+  // difference. Cost and energy are running totals since the left edge of the chart, so the difference
+  // is what the plug spent or used inside the span; power is the reading at the two moments.
 
   const charts = () => [...[...rows.values()].map((r) => r.chart), stack.chart].filter(Boolean);
 
@@ -878,38 +878,58 @@
     shadeSelection();
     if (!sel || !list.length) { box.hidden = true; return; }
 
-    const data = list.map((d) => {
-      const h = lastHistory.get(d.id), raw = modeId === "cost" ? h.cost : modeId === "energy" ? h.e_wh : h.p_avg;
-      if (!raw) return null;
-      const a = readingAt(h, raw, sel.from), b = readingAt(h, raw, sel.to);
-      // energy and cost used inside the span, whatever the chart shows, for the per day columns
-      const used = (series) => (series ? readingAt(h, series, sel.to, true) - readingAt(h, series, sel.from, true) : null);
-      return { d, a, b, delta: a == null || b == null ? null : b - a, step: h.step, wh: used(h.e_wh), cost: used(h.cost) };
-    }).filter(Boolean);
-    if (!data.length) { box.hidden = true; return; }
-    const sum = (k) => (data.every((r) => r[k] == null) ? null : data.reduce((t, r) => t + (r[k] || 0), 0));
-    const all = [...data.map((r) => ({ name: r.d.name, color: colorOf(r.d.id), a: r.a, b: r.b, delta: r.delta, wh: r.wh, cost: r.cost }))];
-    if (data.length > 1) all.push({ name: "Total", total: true, a: sum("a"), b: sum("b"), delta: sum("delta"), wh: sum("wh"), cost: sum("cost") });
+    // The table doesn't depend on the chart's mode: cost and energy as running totals since the left edge of
+    // the chart (so Delta is what was spent or used inside the span), and power as the reading at each moment.
+    const hasCost = !!(tariff && tariff.enabled) && list.some((d) => lastHistory.get(d.id).cost);
+    const signed = (v, f) => (v == null ? "\u2013" : `${v > 0 ? "+" : v < 0 ? "\u2212" : ""}${f(Math.abs(v))}`);
+    const clusters = [
+      hasCost && { name: "Cost", key: "cost", running: true, f: (v) => fmt.money(v, tariff) },
+      { name: "Energy", key: "e_wh", running: true, f: fmt.energy },
+      { name: "Power", key: "p_avg", running: false, f: (v) => `${fmt.watts(v)} W` },
+    ].filter(Boolean);
+    const measure = (h, key, running) => {
+      const raw = h[key];
+      if (!raw) return { a: null, b: null, delta: null };
+      const a = readingAt(h, raw, sel.from, running), b = readingAt(h, raw, sel.to, running);
+      return { a, b, delta: a == null || b == null ? null : b - a };
+    };
+    const all = list.map((d) => {
+      const h = lastHistory.get(d.id);
+      return { name: d.name, color: colorOf(d.id), m: Object.fromEntries(clusters.map((c) => [c.key, measure(h, c.key, c.running)])) };
+    });
+    if (all.length > 1) {
+      const add = (c, k) => (all.every((r) => r.m[c.key][k] == null) ? null : all.reduce((t, r) => t + (r.m[c.key][k] || 0), 0));
+      all.push({ name: "Total", total: true,
+        m: Object.fromEntries(clusters.map((c) => [c.key, { a: add(c, "a"), b: add(c, "b"), delta: add(c, "delta") }])) });
+    }
     const days = (sel.to - sel.from) / 86400;
-    const hasCost = !!(tariff && tariff.enabled) && all.some((r) => r.cost != null);
-
-    const biggest = Math.max(0, ...all.flatMap((r) => [r.a, r.b].map((v) => Math.abs(v || 0))));
-    const f = describe(biggest, data[0].step);
-    const text = (v) => (v == null ? "\u2013" : f.tip(v * f.scale));
-    const diff = (v) => (v == null ? "\u2013" : `${v > 0 ? "+" : v < 0 ? "\u2212" : ""}${f.tip(Math.abs(v) * f.scale)}`);
+    const perDay = [
+      { name: "Energy", get: (r) => r.m.e_wh.delta, f: fmt.energy },
+      ...(hasCost ? [{ name: "Cost", get: (r) => r.m.cost.delta, f: (v) => fmt.money(v, tariff) }] : []),
+    ];
 
     renderWhen();
+    const th = (text, extra = {}) => el("th", { scope: "col", text, ...extra });
     $("#sel-table").replaceChildren(
-      el("thead", {}, el("tr", {}, ...["Plug", "Start", "End", "Delta", "Energy per day", ...(hasCost ? ["Cost per day"] : [])]
-        .map((t) => el("th", { scope: "col", text: t })))),
+      el("thead", {},
+        el("tr", { class: "groups" }, el("td"), ...clusters.map((c) => th(c.name, { colspan: "3", scope: "colgroup" })),
+          th("Per day", { colspan: String(perDay.length), scope: "colgroup" })),
+        el("tr", {}, th("Plug"),
+          ...clusters.flatMap(() => ["Start", "End", "Delta"].map((t, i) => th(t, i ? {} : { class: "first" }))),
+          ...perDay.map((c, i) => th(c.name, i ? {} : { class: "first" })))),
       el("tbody", {}, ...all.map((r) => {
         const sw = el("span", { class: "sw", "aria-hidden": "true" });
         if (r.color) sw.style.background = r.color; else sw.hidden = true;
         return el("tr", { class: r.total ? "grand" : "" },
           el("th", { scope: "row" }, el("span", { class: "who" }, sw, el("span", { text: r.name }))),
-          el("td", { text: text(r.a) }), el("td", { text: text(r.b) }), el("td", { text: diff(r.delta) }),
-          el("td", { text: r.wh == null ? "\u2013" : fmt.energy(r.wh / days) }),
-          ...(hasCost ? [el("td", { text: r.cost == null ? "\u2013" : fmt.money(r.cost / days, tariff) })] : []));
+          ...clusters.flatMap((c) => {
+            const m = r.m[c.key], text = (v) => (v == null ? "\u2013" : c.f(v));
+            return [el("td", { class: "first", text: text(m.a) }), el("td", { text: text(m.b) }), el("td", { text: signed(m.delta, c.f) })];
+          }),
+          ...perDay.map((c, i) => {
+            const v = c.get(r);
+            return el("td", { class: i === 0 ? "first" : "", text: v == null ? "\u2013" : c.f(v / days) });
+          }));
       })));
     box.hidden = false;
   }

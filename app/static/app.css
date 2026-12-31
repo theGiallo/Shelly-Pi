@@ -459,10 +459,12 @@ pre.plain { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(-
 .sel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .sel-when { margin: 0; font-weight: 600; font-size: 15px; }
 .sel-scroll { overflow-x: auto; }
-.sel-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
-.sel-table th, .sel-table td { padding: 6px 10px 6px 0; text-align: right; white-space: nowrap; }
+.sel-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.sel-table th, .sel-table td { padding: 6px 7px 6px 0; text-align: right; white-space: nowrap; }
 .sel-table th:first-child { text-align: left; font-weight: 500; }
 .sel-table thead th { color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); }
+.sel-table thead tr.groups th { text-align: center; color: var(--ink); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.sel-table .first { padding-left: 16px; }
 .sel-table .who { display: inline-flex; align-items: center; gap: 6px; }
 .sel-table .sw[hidden] { display: none; }
 .sel-table .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
