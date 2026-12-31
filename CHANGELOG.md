@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.11
 
 - A dragged span has a **Use as custom range** button next to Clear selection. It turns the span into the Custom range for the whole dashboard (whole days, from the day it starts to the day it ends), ready to save as the bill period.
 - The average energy and cost per day are shown under the total for the chosen range (from one day up), and as two extra columns, **Energy per day** and **Cost per day**, in the table for a dragged span.
