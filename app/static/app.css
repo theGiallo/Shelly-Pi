@@ -466,5 +466,10 @@ pre.plain { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(-
 .sel-table .sw[hidden] { display: none; }
 .sel-table .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
 .sel-table tr.grand th, .sel-table tr.grand td { border-top: 1px solid var(--line); font-weight: 600; }
-.sel-note { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.sel-date {
+  font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 4px 2px; margin: 0;
+  border-bottom: 1px dashed var(--muted); cursor: pointer; min-height: 32px;
+}
+.sel-date:hover { background: var(--accent-soft); }
+.sel-input { width: auto; min-height: 36px; padding: 4px 8px; font-size: 15px; }
 .chart .sel-band { position: absolute; top: 0; bottom: 0; background: rgba(120, 130, 150, 0.22); border-inline: 1px solid rgba(120, 130, 150, 0.6); pointer-events: none; }

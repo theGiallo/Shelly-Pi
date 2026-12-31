@@ -18,6 +18,7 @@
   if (!RANGES.some((r) => r.id === rangeId) && !EXTRA.some((r) => r.id === rangeId)) rangeId = "24h";
   let custom = store.get("custom", null);
   if (!isSpan(custom)) custom = null;
+  let selEdit = null; // "from" or "to" while that date in the selection panel is being typed
   let sel = null;  // span dragged on a chart: { from, to } in epoch seconds; goes away with the range
   let bill = null; // the saved bill period from /api/state: { start, end } or null
 
@@ -767,6 +768,42 @@
     return [d && `${d} d`, hh && `${hh} h`, (m || (!d && !hh)) && `${m} min`].filter(Boolean).join(" ");
   }
 
+  // The two dates at the top of the panel are buttons; clicking one turns it into a date and time field.
+  const localValue = (t) => { const d = new Date(Math.round(t) * 1000); return `${dateToDay(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+
+  function commitDate(which, value) {
+    let t = Date.parse(value) / 1000;               // a date and time without a zone is read as local time
+    if (Number.isNaN(t)) return;
+    const span = [...rows.values()].find((r) => r.span)?.span;
+    if (span) t = Math.max(span.from, Math.min(span.to, t));
+    const next = { ...sel, [which]: t };
+    if (next.from >= next.to) { toast("The start has to be before the end."); return; }
+    sel = next;
+    renderSelection();
+  }
+
+  function datePart(which) {
+    if (selEdit !== which) {
+      return el("button", { type: "button", class: "sel-date", title: "Click to change", text: whenText(sel[which]),
+        onclick: () => { selEdit = which; renderSelection(); $("#sel-when input")?.focus(); } });
+    }
+    const input = el("input", { type: "datetime-local", class: "sel-input", value: localValue(sel[which]),
+      "aria-label": which === "from" ? "Start of the span" : "End of the span" });
+    input.addEventListener("change", () => commitDate(which, input.value));
+    input.addEventListener("blur", () => { selEdit = null; renderSelection(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") input.blur();
+      if (e.key === "Escape") { e.stopPropagation(); input.blur(); }   // lets go of the field, not of the selection
+    });
+    return input;
+  }
+
+  function renderWhen() {
+    const len = lengthText(sel.to - sel.from);
+    if (selEdit && $("#sel-when input")) { $("#sel-len").textContent = `, ${len}`; return; }   // don't rebuild a field being typed in
+    $("#sel-when").replaceChildren(datePart("from"), " to ", datePart("to"), el("span", { id: "sel-len", text: `, ${len}` }));
+  }
+
   function renderSelection() {
     const box = $("#sel");
     const span = [...rows.values()].find((r) => r.span)?.span;
@@ -774,7 +811,13 @@
     const list = [...devices.values()].sort((a, b) => a.id - b.id).filter((d) => lastHistory.has(d.id));
     // with one plug the "all plugs" block is hidden: show the table above the plug rows instead
     const stackBox = $("#stack");
-    if (stackBox.hidden) $("#plugs").before(box); else stackBox.querySelector(".stack-head").after(box);
+    // moving the panel would take the keyboard focus out of a date field, so only move it when it must
+    if (stackBox.hidden) {
+      if (box.nextElementSibling !== $("#plugs")) $("#plugs").before(box);
+    } else {
+      const head = stackBox.querySelector(".stack-head");
+      if (box.previousElementSibling !== head) head.after(box);
+    }
     shadeSelection();
     if (!sel || !list.length) { box.hidden = true; return; }
 
@@ -794,7 +837,7 @@
     const text = (v) => (v == null ? "\u2013" : f.tip(v * f.scale));
     const diff = (v) => (v == null ? "\u2013" : `${v > 0 ? "+" : v < 0 ? "\u2212" : ""}${f.tip(Math.abs(v) * f.scale)}`);
 
-    $("#sel-when").textContent = `${whenText(sel.from)} to ${whenText(sel.to)}, ${lengthText(sel.to - sel.from)}`;
+    renderWhen();
     $("#sel-table").replaceChildren(
       el("thead", {}, el("tr", {}, ...["Plug", "Start", "End", "Delta"].map((t, i) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, ...all.map((r) => {
@@ -804,9 +847,6 @@
           el("th", { scope: "row" }, el("span", { class: "who" }, sw, el("span", { text: r.name }))),
           el("td", { text: text(r.a) }), el("td", { text: text(r.b) }), el("td", { text: diff(r.delta) }));
       })));
-    $("#sel-note").textContent = modeId === "power"
-      ? "Power at the start and at the end of the span."
-      : "Running totals since the left edge of the chart. Delta is what was used inside the span.";
     box.hidden = false;
   }
 
