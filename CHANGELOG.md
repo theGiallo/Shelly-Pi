@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The energy check judges a plug by the most it has averaged over 15 minutes, not by its single highest instant, so one start-up spike can't loosen the limit. Each suspicious value now says what it means as an average power (for example "1.2 kW over the 8 h since the reading before, and this plug has never averaged more than 270 W").
+
 ## 0.1.14
 
 - The energy check is stricter after long gaps: a value is also suspicious when it is more than the plug has ever been seen able to draw (its highest reading, plus half again) would allow in the time since the previous reading. This finds the smaller spikes (a 40 W dryer with 2.3 kWh after eight offline hours) that the first version let through. A counter that falls after a gap is judged the same way as it comes in.

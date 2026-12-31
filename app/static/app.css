@@ -488,6 +488,7 @@ pre.plain { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 var(-
 .ec-head .check { margin: 0; }
 .ec-who { font-weight: 600; }
 .ec-nums { font-size: 14px; color: var(--muted); }
+.ec-why { flex-basis: 100%; font-size: 13px; color: var(--muted); }
 .ec-nums .bad { color: var(--danger); font-weight: 600; }
 .ec-plots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
 @media (max-width: 700px) { .ec-plots { grid-template-columns: 1fr; } }

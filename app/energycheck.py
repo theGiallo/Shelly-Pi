@@ -68,6 +68,7 @@ def _find(db: Database, max_w: float) -> list[dict[str, Any]]:
         limit = bound(dev, secs, power, before)
         if e > limit:
             found.append({"layer": "raw", "device_id": dev, "ts": ts, "recorded": e, "limit": limit,
+                          "gap": gap, "peak": peaks.get(dev),
                           "estimate": (power or 0.0) * min(gap or 60, 60) / 3600.0})
     for layer, table in (("1m", "rollup_1m"), ("15m", "rollup_15m")):
         size = _BUCKET[layer]
@@ -77,6 +78,7 @@ def _find(db: Database, max_w: float) -> list[dict[str, Any]]:
             limit = bound(dev, secs, avg, before)
             if e > limit:
                 found.append({"layer": layer, "device_id": dev, "ts": ts, "recorded": e, "limit": limit,
+                              "gap": gap, "peak": peaks.get(dev),
                               "estimate": avg * size / 3600.0})
     return found
 
@@ -99,6 +101,9 @@ def scan(db: Database, max_w: float) -> list[dict[str, Any]]:
                 "id": k, "device_id": f["device_id"], "device": names.get(f["device_id"], f"Plug {f['device_id']}"),
                 "when": f["ts"], "recorded_wh": f["recorded"], "limit_wh": f["limit"],
                 "replacement_wh": f["estimate"], "layers": [],
+                # what the value would mean as an average: energy over the time since the reading before
+                "gap_s": f["gap"], "peak_w": f["peak"],
+                "implied_w": f["recorded"] * 3600.0 / f["gap"] if f["gap"] else None,
             }
         else:
             ev["when"] = min(ev["when"], f["ts"])

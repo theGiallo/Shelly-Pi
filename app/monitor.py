@@ -72,9 +72,12 @@ def energy_delta(prev: float | None, cur: float | None) -> float:
 
 
 PEAKS = (
-    "SELECT device_id, MAX(p) FROM (SELECT device_id, MAX(p_max) AS p FROM rollup_15m GROUP BY device_id "
-    "UNION ALL SELECT device_id, MAX(p_max) FROM rollup_1m GROUP BY device_id "
-    "UNION ALL SELECT device_id, MAX(power_w) FROM readings GROUP BY device_id) GROUP BY device_id"
+    # the most a plug has averaged over any 15 minutes (a start-up spike of one second doesn't count);
+    # a plug with only minute averages so far is judged by those
+    "SELECT device_id, MAX(a) FROM ("
+    "SELECT device_id, p_sum * 1.0 / n AS a FROM rollup_15m WHERE n > 0 "
+    "UNION ALL SELECT device_id, p_sum * 1.0 / n FROM rollup_1m WHERE n > 0 "
+    "AND device_id NOT IN (SELECT device_id FROM rollup_15m)) GROUP BY device_id"
 )
 
 
