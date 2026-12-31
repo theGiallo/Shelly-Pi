@@ -731,9 +731,9 @@
   // ---- dragging a span on a chart -----------------------------------------------------------------
   //
   // Drag across any chart to pick a stretch of time. Every chart shades it, and a table under the
-  // legend gives each plug's cost, energy and power at the start and at the end of it, and the
-  // difference. Cost and energy are running totals since the left edge of the chart, so the difference
-  // is what the plug spent or used inside the span; power is the reading at the two moments.
+  // legend gives each plug's cost and energy at the start and at the end of it, and the difference.
+  // These are running totals since the left edge of the chart, so the difference is what the plug
+  // spent or used inside the span.
 
   const charts = () => [...[...rows.values()].map((r) => r.chart), stack.chart].filter(Boolean);
 
@@ -879,13 +879,12 @@
     if (!sel || !list.length) { box.hidden = true; return; }
 
     // The table doesn't depend on the chart's mode: cost and energy as running totals since the left edge of
-    // the chart (so Delta is what was spent or used inside the span), and power as the reading at each moment.
+    // the chart, so Delta is what was spent or used inside the span.
     const hasCost = !!(tariff && tariff.enabled) && list.some((d) => lastHistory.get(d.id).cost);
     const signed = (v, f) => (v == null ? "\u2013" : `${v > 0 ? "+" : v < 0 ? "\u2212" : ""}${f(Math.abs(v))}`);
     const clusters = [
       hasCost && { name: "Cost", key: "cost", running: true, f: (v) => fmt.money(v, tariff) },
       { name: "Energy", key: "e_wh", running: true, f: fmt.energy },
-      { name: "Power", key: "p_avg", running: false, f: (v) => `${fmt.watts(v)} W` },
     ].filter(Boolean);
     const measure = (h, key, running) => {
       const raw = h[key];

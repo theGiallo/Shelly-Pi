@@ -10,7 +10,7 @@
 ## 0.1.10
 
 - The tooltip on a chart no longer covers the lines or the dates on the axis. It sits beside the pointer in the free space above the drawn data, or above the chart when there is none.
-- Drag across any chart to pick a stretch of time. Every chart shades it, and a table under the legend shows, for each plug and for all together, the cost, the energy and the power at the start and at the end of it, and the difference (Delta). Cost and energy are running totals since the left edge of the chart, so Delta is what was spent or used inside the span; power is the reading at the two moments. Click either date above the table to type an exact time. It works with a finger as well: drag sideways on the chart.
+- Drag across any chart to pick a stretch of time. Every chart shades it, and a table under the legend shows, for each plug and for all together, the cost and the energy at the start and at the end of it, and the difference (Delta). Both are running totals since the left edge of the chart, so Delta is what was spent or used inside the span. Click either date above the table to type an exact time. It works with a finger as well: drag sideways on the chart.
 
 ## 0.1.9
 
